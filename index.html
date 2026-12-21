@@ -56,6 +56,17 @@ table{width:100%;table-layout:fixed;border-collapse:collapse;margin:12px 0}
 th,td{font-size:12px;padding:7px 3px;border-bottom:1px solid #405774;text-align:right;overflow-wrap:anywhere}
 th{color:#ffda74}td:first-child{text-align:left}
 @media(max-width:760px){.replaying #zoom{bottom:160px}}
+#pit{background:#14243c;color:white;border:2px solid #54718d;border-radius:18px;padding:14px;width:min(96vw,576px);max-height:96dvh;overflow:auto;overscroll-behavior:contain}
+#pit::backdrop{background:radial-gradient(ellipse at top,#263452,#080d1f)}
+#mineStatus{padding:6px 8px;border-radius:7px;background:#0c1a2f;line-height:1.45;color:#ffdc85;font-size:12px;margin:8px 0}
+#pit h2{font-size:19px;margin:0}
+#pit button{background:#344b69;margin:2px;line-height:1.3}
+#rock{width:100%;height:auto;margin:10px auto;border-radius:8px;cursor:crosshair}
+#deposits{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;font-size:12px}
+#deposits span{background:#203652;padding:6px 3px;overflow-wrap:anywhere}
+#pit nav{display:flex;align-items:center;flex-wrap:wrap;justify-content:center;margin-top:8px}
+#pit small{line-height:1.45}
+@media(max-height:530px) and (min-width:620px){#pit{width:96vw}#rock{float:left;width:min(53%,96vh);margin-right:15px}#deposits{grid-template-columns:repeat(2,1fr);margin-top:10px}}
 </style>
 <canvas id="map"></canvas><header class="panel"><span id="logo"></span><div>Pocket Civilization<small id="stats">0 people · 0 nations</small></div></header>
 <div id="time" class="panel"><div id="year"></div><button title="Worlds and rewind" onclick="rewind()">◀︎◀︎</button><button id="play" onclick="speed(rate?0:1)"></button><button onclick="speed(1)">1×</button><button onclick="speed(5)">5×</button><button onclick="speed(25)">25×</button></div>
@@ -65,6 +76,14 @@ th{color:#ffda74}td:first-child{text-align:left}
 <button class="on" id="resume" onclick="toggleReplay()">Pause</button>
 <select id="tempo" aria-label="Playback speed" onchange="playback.hz=+this.value"><option value="1">1×</option><option value="5">5×</option><option value="20">20×</option></select>
 <button onclick="finishReplay();fork()">Branch</button><button onclick="finishReplay()">Exit</button></div>
+<dialog id="pit" onclose="mineId=null">
+<button onclick="leaveMine()" style="float:right" aria-label="Return to surface">✕</button>
+<h2 id="pitName"></h2><small id="pitDepth"></small>
+<canvas id="rock" width="540" height="432" onclick="targetRock(event)" aria-label="Mine cross section. Choose a block to direct excavation."></canvas>
+<div id="deposits"></div><div id="mineStatus"></div>
+<nav><button id="pitRate" onclick="speed(rate?0:1)">Play</button><button onclick="speed(5)">5×</button><button onclick="speed(25)">25×</button><button onclick="leaveMine()">Surface</button></nav>
+<small>Tap a block to guide excavation. Tap the highlighted block again for automatic digging. A quarry and timber are required. The workshop turns iron and coal into tools.</small>
+</dialog>
 <script>
 const $=s=>document.querySelector(s),C=$('#map'),g=C.getContext('2d'),panel=$('aside'),{sin,cos,floor,round,abs,hypot,min,max,random}=Math
 function icon(el,title,path,fn){let b=document.createElement('button');b.title=title;b.setAttribute('aria-label',title);b.innerHTML='<svg viewBox="0 0 24 24"><path d="'+path+'"/></svg>';b.onclick=fn;$(el).append(b)}
@@ -567,7 +586,7 @@ if(v=='Species report')body=report(records().find(m=>m.id==active))
 if(v=='History')body='<button onclick="show(\'Timeline\')">Lifespans</button> Recent events'+S.log.map(([y,s])=>'<p>Year '+y+' · '+s+'</p>').join('')||'Plant a seed to begin.'
 if(v=='Nations')body=S.ns.map(m=>'<button onclick="visit('+m.id+')">'+m.name+' · '+m.p+' people</button>').join('')||'No living nations.'
 if(v=='Production')body=n?'<button onclick="show(\'Visit\')">Back to town</button>'+townReport(n):'This town has fallen.'
-if(v=='Visit')body=!n?'This nation has fallen.':`<b>${biomes[n.t.b]} · ${ages[age(n)]} Age</b><br>${n.sky||'Clear'} · ${n.force?'×'+n.power+' for '+(n.end-S.year)+' years':'Natural'} ${n.force?'<button onclick="natural()">Restore</button>':''}<p>${n.p} people · ${round(n.food)}% food<br>Language · ${n.lang}<br>Lineage · ${n.genes.map(k=>traits[k]).join(', ')||'Human'}<br>${by(n.war)?'At war with '+by(n.war).name:by(n.ally)?'Trading with '+by(n.ally).name:'Independent'}</p>${by(n.war)?'<button onclick="ceasefire()">Make peace</button>':''}<button onclick="visit(active)">Zoom to town</button><button class="on" onclick="people()">Residents</button><button onclick="show('Production')">Production</button><button class="on" onclick="inspectRecord(active)">Species report</button><button onclick="speed(0);show('Timeline')">Timeline</button><small>Open Residents to talk to a citizen or follow a family.</small>`
+if(v=='Visit')body=!n?'This nation has fallen.':`<b>${biomes[n.t.b]} · ${ages[age(n)]} Age</b><br>${n.sky||'Clear'} · ${n.force?'×'+n.power+' for '+(n.end-S.year)+' years':'Natural'} ${n.force?'<button onclick="natural()">Restore</button>':''}<p>${n.p} people · ${round(n.food)}% food<br>Language · ${n.lang}<br>Lineage · ${n.genes.map(k=>traits[k]).join(', ')||'Human'}<br>${by(n.war)?'At war with '+by(n.war).name:by(n.ally)?'Trading with '+by(n.ally).name:'Independent'}</p>${by(n.war)?'<button onclick="ceasefire()">Make peace</button>':''}<button onclick="visit(active)">Zoom to town</button><button class="on" onclick="people()">Residents</button><button onclick="show('Production')">Production</button><button onclick="enterMine(active)">Underground</button><button class="on" onclick="inspectRecord(active)">Species report</button><button onclick="speed(0);show('Timeline')">Timeline</button><small>Open Residents to talk to a citizen or follow a family.</small>`
 panel.innerHTML='<button style="float:right" onclick="closePanel()">✕</button><h2>'+(v=='Visit'&&n?n.name:v)+'</h2>'+body;if(v==='Landscape')landOptions()}
 function nearest(x,y){let d=Infinity,t;for(let m of tiles){let f=abs(x-m.x)+2*abs(y-m.t+10);if(f<d){d=f;t=m}}return d<32?t:null}
 function natural(){let n=by(active);if(!n)return;n.end=0;climate(n);saveFrame();show(view)}
@@ -608,7 +627,7 @@ points.delete(e.pointerId)
 if(e.type=='pointerup'&&drag&&hypot(e.clientX-drag[0],e.clientY-drag[1])<5)act((e.clientX-X)/z,(e.clientY-Y)/z)
 drag=null;if(points.size>=2)pinch=pair();if(e.pointerType=='touch')mouse=null}
 C.onwheel=e=>zoom(Math.exp(-e.deltaY*.001),e.clientX,e.clientY)
-onkeydown=e=>{if(playback){if(e.code=="Space")toggleReplay();if(e.key=="Escape")finishReplay();e.preventDefault();return}if(e.code=='Space'){e.preventDefault();speed(rate?0:1)}if(e.key=='Escape')closePanel()}
+onkeydown=e=>{if(mineId!=null){if(e.code==='Space'&&e.target.tagName!='BUTTON'){e.preventDefault();speed(rate?0:1)}return}if(playback){if(e.code=="Space")toggleReplay();if(e.key=="Escape")finishReplay();e.preventDefault();return}if(e.code=='Space'){e.preventDefault();speed(rate?0:1)}if(e.key=='Escape')closePanel()}
 let last=0,acc=0,clock=0
 const lots=[
 ['Council hall',0,-66,0,0,0],
@@ -625,12 +644,164 @@ function townStart(n){
 return {built:2,work:0,timber:5,stone:3,grain:round(n.p*.5),harvest:0,demand:0,phase:0,exported:0,imported:0}
 }
 function housing(e,a){return (e.built>=8?540:180)+a*140}
+const veinNames=['Stone','Copper','Iron','Gold','Coal','Fossil','Aquifer','Magma','Cavern']
+const veinColors=['#a9b4c5','#eb8c51','#d3deef','#ffcd49','#252136','#f9e6af','#29cff7','#ff6135','#9da2ca']
+const shaft=7,cols=15,rows=12
+let mineId=null,mineCache=new Map()
+function geology(n){
+let key=S.seed+':'+n.id
+if(mineCache.has(key))return mineCache.get(key)
+let rand=i=>rollSeed(n,i+555)%1000/1000
+let grid=Array(cols*rows).fill(0)
+function patch(x,y,r,v){
+for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){
+let k=j*cols+i
+if(hypot(i-x,(j-y)*1.5)<=r+rand(k+99)*.9)grid[k]=v}}
+for(let i=0;i<17;i++)patch(floor(rand(i)*cols),floor(rand(i+70)*8)+3,.5+rand(i+88),[1,2,4,2][i%4])
+for(let j=0;j<3;j++)patch(2+floor(rand(50+j)*11),3+j*3,1.7,8)
+patch(2+rand(82)*10,7,.5,5)
+patch(2+rand(96)*10,9,1.2,3)
+patch(rand(200)<.5?2:12,5,1.6,6)
+patch(rand(19)*12+1,11,2.3,7)
+grid[shaft+cols]=1;grid[shaft+cols*2]=4
+if(mineCache.size>100)mineCache.clear()
+mineCache.set(key,grid);return grid
+}
+function newMine(){return {dug:String.fromCharCode(shaft+33),stock:[0,0,0,0,0,0,0,0,0],work:0,target:-1,tip:shaft,delay:0,found:0,tools:0}}
+function excavated(m,k){return m.dug.includes(String.fromCharCode(k+33))}
+function adjacent(k){
+let a=[]
+if(k%cols)a.push(k-1)
+if(k%cols<cols-1)a.push(k+1)
+if(k>=cols)a.push(k-cols)
+if(k<cols*(rows-1))a.push(k+cols)
+return a}
+function nextRock(n,m){
+let grid=geology(n),best=-1,score=-Infinity
+for(let char of m.dug){
+let start=char.charCodeAt(0)-33
+for(let k of adjacent(start)){
+if(excavated(m,k))continue
+let v=grid[k],depth=floor(k/cols)
+let priority=m.target>=0?-10*(abs(k%cols-m.target%cols)+abs(depth-floor(m.target/cols))):
+[0,3,4,6,3,7,2,-4,1][v]+depth*.36
+priority-=abs(k%cols-m.tip%cols)*.14+abs(depth-floor(m.tip/cols))*.1
+if(priority>score){score=priority;best=k}
+}}
+return best}
+function mining(n,e,hands){
+if(e.built<5)return
+let m=n.mine??=newMine(),s=m.stock
+if(s[6])n.food=min(100,n.food+.12)
+if(s[7]&&age(n)>=3)n.tech+=.1
+if(s[2]&&s[4]&&e.built>=7){s[2]--;s[4]--;m.tools+=10}
+if(m.tools){m.tools--;n.tech+=.22}
+if(m.delay){m.delay--;return}
+if(m.dug.length>=cols*rows||e.timber<1)return
+m.work+=min(.92,.12+.045*hands+age(n)*.047+(m.tools?.15:0))
+if(m.work<1)return
+let k=nextRock(n,m)
+if(k<0)return
+let v=geology(n)[k]
+m.work--;m.tip=k;m.dug+=String.fromCharCode(k+33);e.timber--
+if(m.target===k)m.target=-1
+if(v&&!m.dug.slice(0,-1).split('').some(c=>geology(n)[c.charCodeAt(0)-33]===v))note(n.name+' discovered '+veinNames[v].toLowerCase()+' at '+(floor(k/cols)+1)*20+' m')
+s[v]+=v===0?6:v<=4?3:1
+e.stone=min(320,e.stone+(v===0?6:v<5?2:0))
+if(v===1)n.tech+=1
+if(v===3)n.tech+=2
+if(v===5)n.tech+=12
+if(v===6)m.delay=2
+if(v===7)m.delay=age(n)<3?6:1
+if(v===8){m.found++;n.tech+=1}
+if(n.sky==='Quake'||(v===0&&rollSeed(n,k)%47===0)){m.delay=5;note(n.name+' closed a tunnel for repairs')}
+}
+function mineSummary(n){
+let m=n.mine
+if(!m)return '<small>Workers open the shaft after the quarry is complete.</small>'
+return '<h3>Underground</h3>'+m.dug.length+' / '+cols*rows+' blocks explored · '+m.tools+' tool-years<br>'+m.stock.map((v,i)=>v?veinNames[i]+' '+v:'').filter(Boolean).join(' · ')}
+function enterMine(id){
+if(busy||!by(id))return
+mineId=id;closePanel();$('#pit').showModal();drawMine()}
+function leaveMine(){
+$('#pit').close();mineId=null}
+function targetRock(ev){
+let n=by(mineId)
+if(!n||busy)return
+let bounds=$('#rock').getBoundingClientRect(),x=floor((ev.clientX-bounds.left)*cols/bounds.width),y=floor((ev.clientY-bounds.top)*rows/bounds.height)
+if(x<0||x>=cols||y<0||y>=rows)return
+let m=n.mine??=newMine(),k=y*cols+x
+if(excavated(m,k))return
+m.target=m.target===k?-1:k;note(n.name+(m.target<0?' resumed automatic mining':' targeted '+(y+1)*20+' m underground'));saveFrame();persist()}
+function drawMine(){
+let n=by(mineId)
+if(!n){leaveMine();flash('The settlement has fallen');return}
+let m=n.mine||newMine(),grid=geology(n),ctx=$('#rock').getContext('2d'),size=36
+function rect(x,y,w,h,c){ctx.fillStyle=c;ctx.fillRect(round(x),round(y),w,h)}
+rect(0,0,540,432,'#100f24')
+let depth=0
+for(let k=0;k<grid.length;k++){
+let x=k%cols*size,y=floor(k/cols)*size,v=grid[k],open=excavated(m,k),seen=open||adjacent(k).some(j=>excavated(m,j))
+if(open)depth=max(depth,y/size+1)
+let base=['#865e4e','#69526a','#51415e','#433154'][floor(y/108)]
+let c=shade(base,.9+rollSeed(n,k)%18/100)
+if(!open&&v!=8){
+rect(x,y,35,35,c);rect(x,y,35,4,shade(c,1.25));rect(x+31,y+4,4,31,shade(c,.76))
+rect(x+4,y+7,10,4,shade(c,.78));rect(x+16,y+25,6,4,shade(c,.8))
+if(v&&v<6)for(let j=0;j<3;j++){
+let l=x+[5,18,12][j],b=y+[18,7,22][j]
+rect(l,b,8,8,veinColors[v]);rect(l,b,6,2,shade(veinColors[v],1.25))}
+}
+if(v===6||v===7){
+let t=y+13+2*sin(clock*2+k)
+rect(x,t,36,24,v===6?'#12659c':'#be3618');rect(x,t,36,5,veinColors[v]);rect(x+8,t+2,9,2,'#fff8ab')}
+if(v===8){rect(x+6,y,4,9,'#534760');rect(x+9,y,5,5,'#70627e');rect(x+19,y+30,8,6,'#574665')}
+if(open){
+for(let i of [2,29])rect(x+i,y,4,36,'#885136')
+rect(x,y,36,5,'#d1904e')
+if(adjacent(k).some(j=>abs(k-j)===cols&&excavated(m,j))){
+for(let i of [12,22])rect(x+i,y,3,36,'#ad804b')
+for(let i=0;i<4;i++)rect(x+12,y+4+i*9,12,3,'#e8ad64')}
+if(k%3===1){rect(x+5,y+5,7,10,'#dd672a');rect(x+6,y+6,5,7,'#ffec82')}}
+if(!seen)rect(x,y,36,36,'#090822bb')
+if(k===m.target){ctx.strokeStyle='#ffdc4e';ctx.lineWidth=4;ctx.strokeRect(x+2,y+2,32,32)}
+}
+let x=m.tip%cols*size,y=floor(m.tip/cols)*size
+if(m.stock[0]+m.stock[1]+m.stock[2]>0){
+let rail=adjacent(m.tip).find(k=>abs(k-m.tip)===1&&excavated(m,k))
+if(rail!=null){
+let pos=rail%cols*size+8+3*sin(clock*3)
+rect(pos,y+20,19,9,'#ad7345');rect(pos+2,y+17,14,5,'#a8b6bc')
+for(let axle of [2,13])rect(pos+axle,y+29,5,5,'#7d8492')
+}}
+
+let glow=ctx.createRadialGradient(x+18,y+10,0,x+18,y+10,74)
+glow.addColorStop(0,'#ffbe4977');glow.addColorStop(1,'#ffaa1100')
+rect(x-62,y-70,160,160,glow)
+let digging=n.city?.built>=5&&n.city.timber>=1&&!m.delay&&m.dug.length<grid.length
+let swing=digging?sin(clock*6):0
+rect(x+10,y+22,5,12,'#6e7ca9');rect(x+19,y+22,5,12,'#6e7ca9')
+rect(x+10,y+16,14,12,'#f48633');rect(x+8,y+6,17,13,'#ffbd84');rect(x+20,y+10,3,4,'#141121')
+rect(x+7,y+2,18,6,'#ffbd1e');rect(x+5,y+6,23,3,'#fbd142');rect(x+22,y+3,5,5,'#fff')
+ctx.save();ctx.translate(x+24,y+22);ctx.rotate(.65+swing*.8);rect(-1,-18,3,23,'#c77c3d');rect(-9,-19,19,5,'#cddfea');ctx.restore()
+if(digging&&swing>.6)for(let i=0;i<5;i++)rect(x+33+i*3,y+15+sin(i*4)*6,3,3,'#ffe897')
+let info=n.city?.built<5||!n.city?'Waiting for quarry':m.delay?'Repairs · '+m.delay+' yr':n.city.timber<1?'Awaiting timber':m.dug.length===grid.length?'Survey complete':m.target<0?'Automatic':'Target '+(floor(m.target/cols)+1)*20+' m'
+$('#pitName').textContent=n.name+' · Year '+S.year
+$('#pitDepth').textContent=depth*20+' m · '+info
+$('#pitRate').textContent=rate?'Pause '+rate+'×':'Play'
+let stage=m.dug.length===grid.length?'All blocks mapped':m.delay?'Securing '+veinNames[grid[m.tip]].toLowerCase()+' tunnel':n.city?.built>=5?floor(100*m.work)+'% to next block':'Quarry requires 75 people'
+$('#mineStatus').textContent=stage+' · '+floor(n.city?.timber||0)+' timber · '+m.tools+' tool-years'
+let text=m.stock.map((v,i)=>'<span style="border-left:5px solid '+veinColors[i]+'">'+veinNames[i]+' '+v+'</span>').join('')
+if($('#deposits').dataset.prev!==text){$('#deposits').innerHTML=text;$('#deposits').dataset.prev=text}
+}
+
 function develop(n){
 let e=n.city??=townStart(n),b=n.t.b,a=age(n),war=!!by(n.war)
 let hands=min(5,n.p/42)*(war?.54:1)
 let wood=[1.5,.92,.52,1.35,2.4][b]+(n.goods.includes(4)?.45:0)
 e.timber=min(260,e.timber+wood*hands)
 e.stone=min(320,e.stone+hands*(n.t.h>=5?1.7:.8)*(e.built>=5?1.65:1))
+mining(n,e,hands)
 let project=lots[e.built]
 if(project&&n.p>=project[5]){
 let [name,,,logs,stone]=project
@@ -664,7 +835,7 @@ let site=lots[e.built],crop=crops[n.t.b]
 return `<h3>Settlement · ${e.built} districts</h3>
 ${lots.slice(0,e.built).map(x=>x[0]).join(' · ')}
 <p>Housing · ${housing(e,age(n))} places<br>${crop} · ${e.harvest} harvested / ${e.demand} needed<br>Grain reserve · ${e.grain}<br>Traded grain · ${e.imported} in / ${e.exported} out<br>Timber · ${floor(e.timber)} &nbsp; Stone · ${floor(e.stone)}</p>
-${site?`<b>Next · ${site[0]}</b><br><progress style="width:100%;accent-color:#85d95b" value="${e.work}" max="1"></progress><small>${floor(e.work*100)}% built · ${site[5]} people required<br>Remaining · ${Math.ceil(site[3]*(1-e.work))} timber and ${Math.ceil(site[4]*(1-e.work))} stone</small>`:'All districts built'}`
+${site?`<b>Next · ${site[0]}</b><br><progress style="width:100%;accent-color:#85d95b" value="${e.work}" max="1"></progress><small>${floor(e.work*100)}% built · ${site[5]} people required<br>Remaining · ${Math.ceil(site[3]*(1-e.work))} timber and ${Math.ceil(site[4]*(1-e.work))} stone</small>`:'All districts built'}${mineSummary(n)}`
 }
 function farm(n,e,x,y,d){
 let flood=n.sky=='Flood',color=flood?'#3dc7e7':n.t.b==3?'#89ae88':'#b36e39'
@@ -854,7 +1025,7 @@ function frame(now){
 if(now-last<30){requestAnimationFrame(frame);return}
 let dt=min(.15,(now-last)/1000);last=now;acc+=dt*rate;if(rate)clock+=dt*Math.sqrt(rate)
 while(acc>=1){acc--;tick();if(view&&view!='Species report'&&view!='Timeline'&&view!='History'&&view!='Landscape')show(view)}
-if(playback)drawReplay(dt,now);else render(now)
+if(mineId!=null)drawMine();else if(playback)drawReplay(dt,now);else render(now)
 requestAnimationFrame(frame)}
 function render(now){crowd=[];syncTerrain(true);
 let bg=g.createLinearGradient(0,0,0,H);bg.addColorStop(0,'#168bc1');bg.addColorStop(.55,'#15add1');bg.addColorStop(1,'#117db3');g.fillStyle=bg;g.fillRect(0,0,W,H)
@@ -1103,6 +1274,12 @@ check(previous===r.first)
 registers.set(n.id,r)
 }}
 
+if(n.mine){
+let m=n.mine
+check(typeof m.dug==='string'&&m.dug.length>0&&m.dug.length<=180&&[...m.dug].every(c=>int(c.charCodeAt(0)-33,179)))
+check(list(m.stock,9)&&m.stock.length===9&&m.stock.every(i=>int(i))&&int(m.tip,179)&&int(m.target+1,180)&&int(m.delay)&&int(m.tools)&&int(m.found))
+check(Number.isFinite(m.work)&&m.work>=0&&m.work<1)
+}
 if(n.city){
 let e=n.city
 check(int(e.built,9)&&e.built>=2&&Number.isFinite(e.work)&&e.work>=0&&e.work<=1&&int(e.phase,3))
@@ -1200,7 +1377,7 @@ async function catchUp(){
 if(playback||!ready||busy||!world.offline||!S.ns.length)return
 let elapsed=max(0,Date.now()-world.saved)*world.offline/3600000+(world.credit||0);world.credit=elapsed%1;let total=min(5000,floor(elapsed))
 if(total<1){world.saved=Date.now();return}
-busy=quiet=true;speed(0);closePanel()
+busy=quiet=true;speed(0);if(mineId!=null)leaveMine();closePanel()
 let before=stats(S),count=S.count,reason=''
 try{
 for(let i=0;i<total&&S.ns.length;i++){
