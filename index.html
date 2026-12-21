@@ -46,10 +46,25 @@ aside{top:6px;bottom:76px;right:6px;max-height:none}
 }
 aside select{padding:10px;color:white;background:#294260;border-radius:8px;max-width:100%;font:inherit;margin:4px 0}
 aside input{accent-color:#ffce53;min-height:32px}
+#replayBar{display:none;left:50%;transform:translateX(-50%);width:min(460px,96vw);bottom:14px;flex-wrap:wrap;justify-content:center}
+.replaying #replayBar{display:flex}
+.replaying :is(#time,#controls,#hint,footer,aside){display:none!important}
+#caption{width:100%;text-align:center;font-size:13px;overflow-wrap:anywhere}
+#scrub{width:95%;accent-color:gold;height:25px}
+#tempo{color:white;background:#294260;padding:7px;border-radius:10px}
+table{width:100%;table-layout:fixed;border-collapse:collapse;margin:12px 0}
+th,td{font-size:12px;padding:7px 3px;border-bottom:1px solid #405774;text-align:right;overflow-wrap:anywhere}
+th{color:#ffda74}td:first-child{text-align:left}
+@media(max-width:760px){.replaying #zoom{bottom:160px}}
 </style>
 <canvas id="map"></canvas><header class="panel"><span id="logo"></span><div>Pocket Civilization<small id="stats">0 people · 0 nations</small></div></header>
 <div id="time" class="panel"><div id="year"></div><button title="Worlds and rewind" onclick="rewind()">◀︎◀︎</button><button id="play" onclick="speed(rate?0:1)"></button><button onclick="speed(1)">1×</button><button onclick="speed(5)">5×</button><button onclick="speed(25)">25×</button></div>
 <div class="panel" id="controls"></div><div id="toast"></div><div class="panel" id="zoom"></div><footer class="panel"></footer><div class="panel" id="hint"></div><aside></aside>
+<div class="panel" id="replayBar"><div id="caption"></div>
+<input type="range" id="scrub" aria-label="Replay year" min="0" oninput="cursor=+this.value;playback.playing=false;refreshReplay()">
+<button class="on" id="resume" onclick="toggleReplay()">Pause</button>
+<select id="tempo" aria-label="Playback speed" onchange="playback.hz=+this.value"><option value="1">1×</option><option value="5">5×</option><option value="20">20×</option></select>
+<button onclick="finishReplay();fork()">Branch</button><button onclick="finishReplay()">Exit</button></div>
 <script>
 const $=s=>document.querySelector(s),C=$('#map'),g=C.getContext('2d'),panel=$('aside'),{sin,cos,floor,round,abs,hypot,min,max,random}=Math
 function icon(el,title,path,fn){let b=document.createElement('button');b.title=title;b.setAttribute('aria-label',title);b.innerHTML='<svg viewBox="0 0 24 24"><path d="'+path+'"/></svg>';b.onclick=fn;$(el).append(b)}
@@ -225,7 +240,7 @@ ${all.map(n=>`<div class="life">${link(n)} ${n.born} – ${n.died??'now'} · ${b
 <div style="background:#08192b"><div style="height:6px;background:${n.died==null?'#65e3bf':'#ed9078'};margin-left:${100*n.born/(S.year+1)}%;width:${100*((n.died??S.year)-n.born+1)/(S.year+1)}%"></div></div>
 <small>${all.find(m=>m.id==n.parent)?.name|| (n.parent===undefined?'Unrecorded':'Founder')} → ${n.lang} · ${n.cause||ages[age(n)]}</small></div>`).join('')||'Plant a seed to begin.'}`
 }
-function show(v){if(v=='Worlds')speed(0);if(v!=view)panel.scrollTop=0;view=v;panel.style.display='block';let n=by(active),body=''
+function show(v){if(busy&&quiet&&v!="Comparison"&&v!="While away")return;if(v=='Worlds')speed(0);if(v!=view)panel.scrollTop=0;view=v;panel.style.display='block';let n=by(active),body=''
 if(v=='Worlds')body=worldsUI()
 if(v=='Guide')body='<p>Plant life in any biome. Meadows feed more people. Harsh deserts speed invention. Local traits improve survival.</p><p>Drag to pan, pinch or scroll to zoom. Weather changes naturally. Repeat Rain or Sun to intensify it up to 5×. Excess rain floods fields. Use Inspect or the flag to visit nations. Rain helps crops. Disasters can trigger mutations or extinction.</p><p>Space pauses. Rewind steps back 10 years through up to 500 years. Resuming creates a new future.</p><button onclick="show(\'Confirm\')">New world</button>'
 if(v=='Confirm')body='Save this world and start another?<br><button onclick="newWorld()">Create new world</button><button onclick="closePanel()">Cancel</button>'
@@ -237,7 +252,7 @@ if(v=='Visit')body=!n?'This nation has fallen.':`<b>${biomes[n.t.b]} · ${ages[a
 panel.innerHTML='<button style="float:right" onclick="closePanel()">✕</button><h2>'+(v=='Visit'&&n?n.name:v)+'</h2>'+body}
 function nearest(x,y){let d=Infinity,t;for(let m of tiles){let f=abs(x-m.x)+2*abs(y-m.t+10);if(f<d){d=f;t=m}}return d<32?t:null}
 function natural(){let n=by(active);if(!n)return;n.end=0;climate(n);saveFrame();show(view)}
-function act(x,y){if(busy||!ready)return;
+function act(x,y){if(playback||busy||!ready)return;
 let label=S.ns.find(m=>abs(m.t.x-x)*z<38&&abs(m.t.t-181-y)*z<14)
 if(label&&tool!=1){x=label.t.x;y=label.t.t}
 let t=nearest(x,y),near=S.ns.filter(n=>hypot(x-n.t.x,y-n.t.t)<(tool>=2&&tool<=6?230:126)).sort((a,b)=>hypot(x-a.t.x,y-a.t.t)-hypot(x-b.t.x,y-b.t.t)),n=near[0]
@@ -270,7 +285,7 @@ points.delete(e.pointerId)
 if(e.type=='pointerup'&&drag&&hypot(e.clientX-drag[0],e.clientY-drag[1])<5)act((e.clientX-X)/z,(e.clientY-Y)/z)
 drag=null;if(points.size>=2)pinch=pair();if(e.pointerType=='touch')mouse=null}
 C.onwheel=e=>zoom(Math.exp(-e.deltaY*.001),e.clientX,e.clientY)
-onkeydown=e=>{if(e.code=='Space'){e.preventDefault();speed(rate?0:1)}if(e.key=='Escape')closePanel()}
+onkeydown=e=>{if(playback){if(e.code=="Space")toggleReplay();if(e.key=="Escape")finishReplay();e.preventDefault();return}if(e.code=='Space'){e.preventDefault();speed(rate?0:1)}if(e.key=='Escape')closePanel()}
 let last=0,acc=0,clock=0
 function town(n){
 let {x,t:y}=n.t,a=age(n),c=flags[n.id%6],enemy=by(n.war)||by(n.ally)
@@ -337,6 +352,9 @@ function frame(now){
 if(now-last<30){requestAnimationFrame(frame);return}
 let dt=min(.15,(now-last)/1000);last=now;acc+=dt*rate;if(rate)clock+=dt*Math.sqrt(rate)
 while(acc>=1){acc--;tick();if(view&&view!='Species report'&&view!='Timeline'&&view!='History')show(view)}
+if(playback)drawReplay(dt,now);else render(now)
+requestAnimationFrame(frame)}
+function render(now){
 let bg=g.createLinearGradient(0,0,0,H);bg.addColorStop(0,'#168bc1');bg.addColorStop(.55,'#15add1');bg.addColorStop(1,'#117db3');g.fillStyle=bg;g.fillRect(0,0,W,H)
 g.save();g.translate(X,Y);g.scale(z,z);q=g
 for(let j=0;j<1700;j++){g.fillStyle='rgba(176,251,255,'+(.22+.18*sin(now*.002+j))+')';g.fillRect((j*379%4201)-2100+sin(j+now*.0006)*10,(j*j*13%2609)-1300,9+j%25,3)}
@@ -359,7 +377,7 @@ for(let n of S.ns){let x=X+n.t.x*z,y=Y+(n.t.t-181)*z;g.font='bold 13px sans-seri
 if(z>.54&&n.sky&&n.sky!='Clear'){g.textAlign='center';g.fillStyle='#162941';g.fillRect(x-40,y-33,80,19);g.fillStyle='#fff';g.fillText(n.sky+(n.power?' ×'+n.power:''),x,y-19);g.textAlign='start'}}
 $('#stats').textContent=S.ns.reduce((a,n)=>a+n.p,0).toLocaleString()+' people · '+S.ns.length+' nation'+(S.ns.length==1?'':'s')
 $('#year').innerHTML='Year '+S.year+'<small>'+(rate?'Running':'Paused')+'</small>'
-requestAnimationFrame(frame)}
+}
 function legacy(){try{[S,hist]=JSON.parse(localStorage.pocketV1);terrain(S.seed);for(let snap of [...hist,S]){
 if(typeof snap.dead=='number'){snap.dead=S.dead?.slice(0,snap.dead)||[];snap.log=S.log.filter(e=>e[0]<=snap.year)}
 snap.dead??=[]
@@ -407,7 +425,7 @@ tx.onabort=()=>{flash('Could not save · Check device storage');resolve(false)}
 function restoreScene(){
 terrain(S.seed);fx=[];acc=0;speed(0);fit();select(S.ns.length?0:1);closePanel()}
 async function switchWorld(i){
-if(busy||!library[i])return
+if(busy||!library[i]||library[i].checkpoint)return
 busy=true;speed(0)
 try{if(!await persist())return
 let data=await read('worlds',library[i].id)
@@ -441,24 +459,207 @@ function previewYear(){
 let h=hist[cursor]
 if(!h)return ''
 return summary(stats(h))+'<small>'+esc(h.log[0]?.[1]||'No events')+'</small>'}
+let playback=null
+function replay(){
+if(busy||hist.length<2)return flash('Advance time to record more years')
+speed(0);closePanel();mouse=null;fx=[]
+if(cursor===hist.length-1)cursor=0
+playback={playing:true,elapsed:0,hz:5}
+document.body.classList.add('replaying')
+$('#scrub').max=hist.length-1
+$('#tempo').value=5;refreshReplay()
+}
+function refreshReplay(){
+$('#scrub').value=cursor
+$('#resume').textContent=playback.playing?'Pause':'Play'
+let h=hist[cursor],event=h.log[0]
+$('#caption').textContent='Year '+h.year+(event&&event[0]==h.year?' · '+event[1]:'')
+}
+function toggleReplay(){
+if(!playback)return
+if(cursor===hist.length-1)cursor=0
+playback.playing=!playback.playing;refreshReplay()
+}
+function finishReplay(){
+playback=null;document.body.classList.remove('replaying');show('Worlds')
+}
+function drawReplay(dt,now){
+if(playback.playing){
+clock+=dt;playback.elapsed+=dt*playback.hz
+if(playback.elapsed>=1){
+cursor=min(hist.length-1,cursor+floor(playback.elapsed))
+playback.elapsed%=1
+if(cursor===hist.length-1)playback.playing=false
+refreshReplay()
+}}
+let current=S
+try{S=hist[cursor];render(now)}finally{S=current}
+}
+function describe(s){
+let m=stats(s)
+return [m.year,m.pop,m.living,m.fallen,m.langs,m.era,s.ns.filter(n=>n.war!=null&&s.ns.some(o=>o.id==n.war)).length/2,new Set(s.ns.flatMap(n=>n.genes)).size]
+}
+async function compareAt(i){
+if(busy||!db)return
+speed(0)
+let other=library[i]
+let year=Number(prompt('Compare copies at which year? Up to 2,000 years ahead of the earlier timeline.',max(S.year,other.year)+100))
+if(!year)return
+if(!Number.isSafeInteger(year)||year<max(S.year,other.year)||year>min(S.year,other.year)+2000)return flash('Choose a year in range for both worlds')
+busy=quiet=true;closePanel()
+try{
+let data=await read('worlds',other.id)
+if(S.seed!==data.state.seed)throw Error('Select a related timeline')
+let outcomes=[]
+for(let [start,name] of [[S,world.name],[data.state,other.name]]){
+let copy=structuredClone(start),past=[]
+while(copy.year<year&&copy.ns.length){
+let original=S,frames=hist
+try{
+S=copy;hist=past
+for(let n=0;n<20&&S.year<year&&S.ns.length;n++)tick()
+past.length=0
+}finally{S=original;hist=frames}
+$('#toast').textContent=name+' · '+copy.year+' / '+year
+await new Promise(r=>setTimeout(r,0))
+}
+outcomes.push(describe(copy))
+}
+$('#toast').textContent=''
+show('Comparison')
+panel.insertAdjacentHTML('beforeend',`<small>Simulated copies through year ${year}. Extinct worlds stop at collapse. Both saves remain unchanged.</small>
+<table><thead><tr><th></th><th>${esc(world.name)}</th><th>${esc(other.name)}</th></tr></thead><tbody>
+${['Last year','Population','Nations','Fallen','Languages','Leading age','Wars','Traits'].map((label,j)=>'<tr><td>'+label+'</td>'+outcomes.map(a=>'<td>'+a[j].toLocaleString()+'</td>').join('')+'</tr>').join('')}</tbody></table>
+<button onclick="branchMenu()">Back to worlds</button>`)
+}catch(e){$('#toast').textContent='';quiet=false;flash(e.message)}
+finally{quiet=busy=false}
+}
+
+let includeArchived=false
+function updateEntry(i,field){
+let entry=library[i]
+if(!entry||busy||!db)return
+let value=!entry[field]
+if(field=='name'){
+value=prompt('Timeline name',entry.name)?.trim().slice(0,42)
+if(!value)return
+}
+let tx=db.transaction('meta','readwrite')
+tx.objectStore('meta').put({...entry,[field]:value},entry.id)
+tx.oncomplete=()=>{entry[field]=value;show('Worlds')}
+tx.onabort=()=>flash('Could not update timeline')
+}
+function worldRows(){
+return library.map((m,i)=>({m,i})).filter(({m})=>!m.archived||includeArchived)
+.sort((a,b)=>Number(!!b.m.star)-Number(!!a.m.star)||b.m.saved-a.m.saved)
+.map(({m,i})=>`<div class="life">
+<h3>${m.star?'★ ':''}${esc(m.name)}${m.id==world.id?' · Active':m.archived?' · Archived':''}</h3>
+<small>${m.parent?'From '+esc(library.find(x=>x.id==m.parent)?.name||'another world')+' · Year '+m.start:m.source?esc(m.source):'Original world'}</small>
+${summary(m)}<br>
+${m.id!=world.id&&!m.archived?m.checkpoint?'<button onclick="resumePoint('+i+')">Copy to play</button>':'<button class="on" onclick="switchWorld('+i+')">Open</button>':''}
+${m.id!==world.id&&!m.archived?`<button onclick="compareAt(${i})">Compare</button>`:''}
+<button onclick="updateEntry(${i},'name')">Rename</button>
+<button onclick="updateEntry(${i},'star')">${m.star?'Unpin':'Pin'}</button>
+${m.id!=world.id?`<button onclick="updateEntry(${i},'archived')">${m.archived?'Restore':'Archive'}</button>`:''}
+</div>`).join('')
+}
+function exportWorld(){
+const payload={format:'pocket-1',name:world.name,data:pack()}
+let blob=new Blob([JSON.stringify(payload)],{type:'application/json'})
+if(blob.size>32*1024*1024){payload.data.frames=[];payload.data.events=[];blob=new Blob([JSON.stringify(payload)],{type:'application/json'});flash('Large world · Current year only')}
+let a=document.createElement('a');a.href=URL.createObjectURL(blob)
+a.download='Pocket-'+world.name.replace(/[^a-zA-Z0-9_-]/g,'-')+'-'+S.year+'.json'
+document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000)
+}
+function validateSave(payload){
+const check=v=>{if(!v)throw Error('Invalid world file')}
+const int=(n,limit=1e10)=>Number.isSafeInteger(n)&&n>=0&&n<=limit
+const list=(a,max)=>Array.isArray(a)&&a.length<=max
+const label=v=>typeof v=='string'&&v.length<512&&!/[<>&"']/.test(v)
+check(payload.format==='pocket-1'&&typeof payload.name=='string')
+let {state,frames,events}=payload.data
+let event=e=>list(e,2)&&int(e[0])&&label(e[1])
+check(list(frames,101)&&list(events,10000)&&events.every(event)&&list(state.log,3000)&&state.log.every(event)&&list(state.dead,50000))
+function nation(n){
+check(int(n.id)&&label(n.name)&&label(n.lang)&&label(n.sky)&&(!n.cause||label(n.cause)))
+for(let key of ['born','peak','p','style','end'])check(int(n[key]))
+for(let key of ['tech','food','mood','weather'])check(Number.isFinite(n[key]))
+for(let key of ['died','ally','war','parent','force','power','truce'])check(n[key]==null||int(n[key]))
+check(n.tech>=0&&n.style<=3&&int(n.t.b,4)&&int(n.t.h,100)&&(!n.power||n.power<=5)&&(!n.force||n.force<=6))
+for(let key of ['x','y','i','j','t'])check(Number.isFinite(n.t[key])&&abs(n.t[key])<10000)
+check(list(n.genes,16)&&n.genes.every(k=>int(k,15))&&list(n.goods,5)&&n.goods.every(k=>int(k,4)))
+check(list(n.contacts,50000)&&n.contacts.every(k=>int(k)))
+check(list(n.changes,50000)&&n.changes.every(e=>list(e,3)&&int(e[0])&&label(e[1])&&label(e[2])))
+check(list(n.milestones,32)&&n.milestones.every(e=>list(e,2)&&int(e[0])&&int(e[1],7)))
+}
+state.dead.forEach(nation)
+let lastYear=0
+for(let h of [...frames,state]){
+check(int(h.year)&&h.year>=lastYear&&int(h.r)&&int(h.count)&&int(h.seed)&&h.seed===state.seed&&list(h.ns,40))
+lastYear=h.year;h.ns.forEach(nation)
+if(h!==state)check(int(h.dead,state.dead.length)&&list(h.log,3000)&&h.log.every(i=>int(i,events.length-1)))
+}
+return payload.data
+}
+async function storeCopy(name,data,extra){
+if(!db||busy)return
+busy=true;speed(0)
+try{
+if(!await persist())return
+let m={id:uid(),name,start:data.state.year,offline:0,stop:'never',saved:Date.now(),...stats(data.state),...extra}
+await new Promise((resolve,reject)=>{
+let tx=db.transaction(['meta','worlds'],'readwrite')
+tx.objectStore('meta').add(m,m.id);tx.objectStore('worlds').add(data,m.id)
+tx.oncomplete=resolve;tx.onabort=reject})
+library.push(m);show('Worlds');panel.querySelector('#shelf').scrollIntoView({block:'nearest'})
+flash('Saved '+name+' · Original unchanged')
+}catch{flash('Could not save copy · Check available storage')}
+finally{busy=false}}
+async function importWorld(file){
+if(!file||busy)return
+if(file.size>32*1024*1024)return flash('File exceeds 32 MB')
+try{
+let payload=JSON.parse(await file.text())
+await storeCopy('Copy · '+String(payload.name).slice(0,42),validateSave(payload),{source:'Imported backup'})
+}catch{flash('Invalid world file · No changes made')}
+}
+function checkpoint(){
+let h=hist[cursor],name=prompt('Bookmark year '+h.year,world.name+' · '+h.year)
+if(!name?.trim())return
+storeCopy(name.trim().slice(0,42),{state:h,events:[],frames:[]},{parent:world.id,star:true,checkpoint:true})
+}
+async function resumePoint(i){
+let m=library[i];if(!m||busy)return
+let data=await read('worlds',m.id)
+await storeCopy('From '+m.name,data,{parent:m.id})
+}
+function customRate(){
+let n=Number(prompt('Years per hour while away (1–5000)',world.offline||100))
+if(!Number.isInteger(n)||n<1||n>5000)return
+world.offline=n;world.credit=0;persist();show('Worlds')
+}
+
 function worldsUI(){
 Object.assign(world,stats(S))
 return `<h3>${esc(world.name)}</h3>
 ${summary(world)}
+<div><button onclick="exportWorld()">Export</button><button onclick="document.getElementById('backup').click()">Import copy</button>
+<input hidden id="backup" type="file" accept=".json,application/json" onchange="importWorld(this.files[0]);this.value=''"></div>
+<small>Backups contain this timeline and up to 101 snapshots. Imports stay separate.</small>
 <h3>Explore history</h3>
 <input aria-label="Historical snapshot" type="range" min="0" max="${hist.length-1}" value="${cursor}" style="width:100%" oninput="cursor=+this.value;document.getElementById('preview').innerHTML=previewYear()">
 <div id="preview">${previewYear()}</div>
-<button onclick="observe()">Observe</button><button class="on" onclick="fork()">Branch here</button><button onclick="fork(true)">Overwrite</button>
+<button onclick="replay()">Replay</button><button onclick="checkpoint()">Bookmark</button><button onclick="observe()">Observe</button><button class="on" onclick="fork()">Branch here</button><button onclick="fork(true)">Overwrite</button>
 <small>Drag to preview. Branching saves the current future separately. The latest 101 snapshots survive reloads.</small>
 <h3>While away</h3>
 <select aria-label="Offline years per hour" onchange="world.offline=+this.value;persist()">
-${[0,10,100,1000].map(v=>'<option value="'+v+'" '+(v==world.offline?'selected':'')+'>'+(v?v+' years / hour':'Stay paused')+'</option>').join('')}</select>
-<select aria-label="Stop offline progression" onchange="world.stop=this.value;persist()">
+${[...new Set([0,10,100,1000,world.offline])].map(v=>'<option value="'+v+'" '+(v==world.offline?'selected':'')+'>'+(v?v+' years / hour':'Stay paused')+'</option>').join('')}</select>
+<button onclick="customRate()">Custom</button><select aria-label="Stop offline progression" onchange="world.stop=this.value;persist()">
 ${[['never','No event stop'],['war','Stop at war'],['loss','Before a nation falls']].map(([v,l])=>'<option value="'+v+'" '+(v==world.stop?'selected':'')+'>'+l+'</option>').join('')}</select>
 <small>Applies to the active world on return, even if paused. Up to 5,000 years per return.</small>
 <h3>Compare timelines</h3>
-${library.map((m,i)=>`<div class="life"><b>${esc(m.name)}</b> ${m.id==world.id?' · Active':'<button onclick="switchWorld('+i+')">Open</button>'}
-<small>${m.parent?'From '+esc(library.find(x=>x.id==m.parent)?.name||'another world')+' · Year '+m.start:'Original world'}</small>${summary(m)}</div>`).join('')}`
+<button onclick="includeArchived=!includeArchived;show('Worlds')">${includeArchived?'Hide':'Show'} archive (${library.filter(m=>m.archived).length})</button>
+<div id="shelf">${worldRows()}</div>`
 }
 function ceasefire(){
 let n=by(active),other=n&&by(n.war)
@@ -467,7 +668,7 @@ n.war=other.war=null;n.truce=other.truce=S.year+30
 note(n.name+' and '+other.name+' accepted 30 years of peace')
 saveFrame();show('Visit');persist()}
 async function catchUp(){
-if(!ready||busy||!world.offline||!S.ns.length)return
+if(playback||!ready||busy||!world.offline||!S.ns.length)return
 let elapsed=max(0,Date.now()-world.saved)*world.offline/3600000+(world.credit||0);world.credit=elapsed%1;let total=min(5000,floor(elapsed))
 if(total<1){world.saved=Date.now();return}
 busy=quiet=true;speed(0);closePanel()
