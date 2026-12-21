@@ -67,6 +67,14 @@ th{color:#ffda74}td:first-child{text-align:left}
 #pit nav{display:flex;align-items:center;flex-wrap:wrap;justify-content:center;margin-top:8px}
 #pit small{line-height:1.45}
 @media(max-height:530px) and (min-width:620px){#pit{width:96vw}#rock{float:left;width:min(53%,96vh);margin-right:15px}#deposits{grid-template-columns:repeat(2,1fr);margin-top:10px}}
+#battleBar{display:none;top:100px;left:50%;transform:translateX(-50%);width:min(410px,94vw);justify-content:space-between;padding:11px;font-size:13px}
+#battleBar div{flex:1;min-width:0;overflow-wrap:anywhere}
+#battleBar small{font-size:11px}
+#battleBar progress{display:block;width:95%;height:9px;margin-top:5px}
+body:has(#battleBar.live) #toast{display:none}
+#battleBar.live{display:flex}
+@media(max-width:960px){#battleBar{top:141px}}
+@media(max-height:550px){#battleBar{top:6px;max-width:45vw}#battleBar small{display:none}}
 </style>
 <canvas id="map"></canvas><header class="panel"><span id="logo"></span><div>Pocket Civilization<small id="stats">0 people · 0 nations</small></div></header>
 <div id="time" class="panel"><div id="year"></div><button title="Worlds and rewind" onclick="rewind()">◀︎◀︎</button><button id="play" onclick="speed(rate?0:1)"></button><button onclick="speed(1)">1×</button><button onclick="speed(5)">5×</button><button onclick="speed(25)">25×</button></div>
@@ -84,6 +92,7 @@ th{color:#ffda74}td:first-child{text-align:left}
 <nav><button id="pitRate" onclick="speed(rate?0:1)">Play</button><button onclick="speed(5)">5×</button><button onclick="speed(25)">25×</button><button onclick="leaveMine()">Surface</button></nav>
 <small>Tap a block to guide excavation. Tap the highlighted block again for automatic digging. A quarry and timber are required. The workshop turns iron and coal into tools.</small>
 </dialog>
+<div id="battleBar" class="panel"><div></div><button title="Stop following" onclick="followingWar=null">✕</button><div></div></div>
 <script>
 const $=s=>document.querySelector(s),C=$('#map'),g=C.getContext('2d'),panel=$('aside'),{sin,cos,floor,round,abs,hypot,min,max,random}=Math
 function icon(el,title,path,fn){let b=document.createElement('button');b.title=title;b.setAttribute('aria-label',title);b.innerHTML='<svg viewBox="0 0 24 24"><path d="'+path+'"/></svg>';b.onclick=fn;$(el).append(b)}
@@ -107,14 +116,14 @@ let arts=[
 function pixel(a,n=4){let c=document.createElement('canvas');c.width=c.height=n*9;let ctx=c.getContext('2d');a.split('/').forEach((r,y)=>[...r].forEach((k,x)=>{if(k!='.'){ctx.fillStyle=({w:'#fff',b:'#428cee',c:'#6ce7ff',l:'#adf54c',g:'#40be58',o:'#d98b39',y:'#ffda40',d:'#755369',r:'#ff5031',s:'#adbfdd',p:'#f281ff'})[k];ctx.fillRect(n*x,n*y,n,n)}}));return c}
 $('#logo').append(pixel('...lll.../.llgggll./lggllgggl/ggggglggg/ollggggdd/ooooddddd/oyoodddsd/.ooodddd./...odd...',5))
 titles.forEach((t,i)=>{let b=document.createElement('button');b.append(pixel(arts[i]),t);b.onclick=()=>select(i);$('footer').append(b)})
-let W,H,z,X,Y,tool,rate=0,tiles=[],S,hist=[],scene=document.createElement('canvas'),q=scene.getContext('2d'),fx=[],view='',active,dialog='',timer
+let followingWar=null,W,H,z,X,Y,tool,rate=0,tiles=[],S,hist=[],scene=document.createElement('canvas'),q=scene.getContext('2d'),fx=[],view='',active,dialog='',timer
 let land=[]
 scene.width=5400;scene.height=3000
 function project(t){
 let u=t.i-t.j,v=t.i+t.j
 t.x=u*20;t.y=v*10;t.t=t.y-t.h*10
 }
-function fit(){X=W/2;Y=H*.48;z=min(W/5400,H/3850)}
+function fit(){followingWar=null;X=W/2;Y=H*.48;z=min(W/5400,H/3850)}
 onresize=()=>{W=C.width=innerWidth;H=C.height=innerHeight;fit()};onresize()
 function zoom(f,x=W/2,y=H/2){let k=max(.035,min(4,z*f))/z;X=x+(X-x)*k;Y=y+(Y-y)*k;z*=k}
 function shade(c,k){return '#'+[1,3,5].map(i=>min(255,max(0,round(parseInt(c.slice(i,i+2),16)*k))).toString(16).padStart(2,'0')).join('')}
@@ -339,6 +348,165 @@ if(!spots.length)return
 let m=spots[(S.seed+S.year/120)%spots.length]
 landscape(coastal?m.flow:m,coastal?16:14,0,true)
 }
+const outcomes=['Mediated peace','Armistice','Retreat','Surrender','Settlement fell']
+function frontOf(id){return S.fronts?.find(f=>f.a===id||f.b===id)}
+function mobilize(a,b){
+if(frontOf(a.id)||frontOf(b.id))return
+let side=n=>({size:max(1,floor(n.p*.19)),lost:0,morale:80,supply:1})
+;(S.fronts??=[]).push({a:a.id,b:b.id,start:S.year,meet:Math.ceil(dist(a.t,b.t)/215)+2,line:.5,sides:[side(a),side(b)]})
+}
+function locationAt(a,b,p){
+let i=round(a.i+(b.i-a.i)*p),j=round(a.j+(b.j-a.j)*p),t=tileAt(i,j)
+return {x:a.x+(b.x-a.x)*p,y:a.y+(b.y-a.y)*p-10*(t?.h||0),sea:!t?.h,h:t?.h||0,river:!!t?.water}
+}
+function resolveWar(f,outcome,victor=-1){
+let a=by(f.a),b=by(f.b)
+if(!a||!b)return
+let [u,v]=f.sides
+a.war=b.war=null;a.truce=b.truce=S.year+(outcome===0?30:15)
+let ruined=-1
+if(outcome===3&&victor>=0){
+let winner=by(victor),loser=winner===a?b:a
+if(loser.city){
+let loot=floor(loser.city.grain*.3)
+loser.city.grain-=loot;if(winner.city)winner.city.grain+=loot
+if(loser.city.built>2){ruined=--loser.city.built;loser.city.work=0;loser.rebuild=S.year+8}
+}
+if(loser.gov)loser.gov.support=max(0,loser.gov.support-17)
+}
+;(S.wars??=[]).unshift([f.start,S.year,a.id,b.id,u.lost,v.lost,outcome,victor,ruined,round(f.line*100)])
+S.wars.length=min(S.wars.length,100)
+S.fronts=S.fronts.filter(item=>item!==f)
+note(a.name+' / '+b.name+' · '+outcomes[outcome]+(victor>=0?' · '+by(victor).name+' prevailed':''))
+}
+function supply(n,army,length){
+army.size=min(army.size,n.p)
+let demand=max(1,Math.ceil(army.size*(.08+length/12000))),delivered=min(demand,n.city?.grain||0)
+if(n.city)n.city.grain-=delivered
+army.supply=delivered/demand
+army.morale=min(100,max(0,army.morale+2-(1-army.supply)*7-(n.food<30?4:0)-(n.weather<0?1:0)))
+return Math.sqrt(army.size)*(1+age(n)*.22)*(.45+army.supply*.55)*(.4+army.morale*.006)*(n.gov?.policy===2&&n.gov.funded?1.22:1)
+}
+function campaigns(){
+for(let n of S.ns){
+let m=by(n.war)
+if(m&&m.war===n.id&&!frontOf(n.id))mobilize(n,m)}
+for(let f of [...S.fronts||[]]){
+let a=by(f.a),b=by(f.b)
+if(!a||!b)continue
+let [u,v]=f.sides,years=S.year-f.start
+if(!a.p||!b.p||years===0)continue
+let length=dist(a.t,b.t),pa=supply(a,u,length*f.line),pb=supply(b,v,length*(1-f.line))
+let site=locationAt(a.t,b.t,f.line)
+if(years>=f.meet){
+pb*=1+min(.35,site.h*.027)+(site.river?.12:0)
+if(site.sea){pa*=1+age(a)*.05;pb*=1+age(b)*.05}
+let edge=(pa-pb)/max(1,pa+pb)+(rng()-.5)*.32
+f.line=min(.94,max(.06,f.line+edge*.23))
+for(let [n,unit,advantage] of [[a,u,edge],[b,v,-edge]]){
+let losses=min(unit.size,n.p,Math.ceil(unit.size*max(.012,.058-.065*advantage)*(rng()*.7+.65)))
+n.p-=losses;unit.size-=losses;unit.lost+=losses
+unit.morale=max(0,unit.morale-max(1,5-advantage*10))
+if(losses)n.battleYear=S.year
+if(!n.p)n.loss='War with '+(n===a?b.name:a.name)
+}}
+if(!a.p||!b.p)continue
+if(f.line<=.16||f.line>=.84)resolveWar(f,3,f.line<.5?b.id:a.id)
+else if(!u.size||!v.size||!u.morale||!v.morale)resolveWar(f,2,(!u.size||!u.morale)&&(!v.size||!v.morale)?-1:(!u.size||!u.morale)?b.id:a.id)
+else if(years-f.meet>=20)resolveWar(f,1)
+}}
+function endFallenWars(){
+for(let f of [...S.fronts||[]]){
+let a=by(f.a),b=by(f.b)
+if(a&&b&&(!a.p||!b.p))resolveWar(f,4,a.p?a.id:b.p?b.id:-1)
+}}
+
+function watchWar(id){
+let f=frontOf(id)
+if(!f)return
+closePanel();select(0);followingWar=id;z=min(2.2,W/390,H/360);speed(1)
+}
+function trackWar(){
+let bar=$('#battleBar')
+if(followingWar===null){if(bar.classList.contains('live'))bar.classList.remove('live');return}
+let f=frontOf(followingWar)
+if(!f||playback){bar.classList.remove('live');if(followingWar!=null&&!playback)flash('Campaign ended · See Timeline → Wars');followingWar=null;return}
+let a=by(f.a),b=by(f.b),pos=locationAt(a.t,b.t,f.line)
+bar.classList.toggle('live',!view)
+bar.querySelectorAll('div').forEach((el,i)=>{
+let n=i?b:a,u=f.sides[i],color=flags[n.id%6],message=n.name+' · '+u.size
+let status=message+round(u.morale)+round(u.supply*100)+S.year
+if(status===el.dataset.status)return
+el.dataset.status=status;el.style.color=color
+el.innerHTML=message+'<progress style="accent-color:'+color+'" value="'+u.morale+'" max="100"></progress><small>'+round(u.morale)+'% morale · '+round(100*u.supply)+'% supply</small>'
+})
+X=W/2-pos.x*z;Y=H*.51-pos.y*z
+}
+function warList(){
+let names=new Map(records().map(n=>[n.id,n.name]))
+return `<button onclick="show('Timeline')">Timeline</button>
+<h3>Active campaigns</h3>
+${(S.fronts||[]).map(f=>{
+let a=by(f.a),b=by(f.b),site=locationAt(a.t,b.t,f.line)
+return `<div class="life"><b>${a.name} / ${b.name}</b>
+<small>Since ${f.start} · ${S.year-f.start<f.meet?'Mobilizing':site.sea?'Naval battle':site.river?'River crossing':site.h>=5?'High ground':'Field battle'}</small>
+${f.sides.map((u,j)=>`<p>${[a,b][j].name} · ${u.size} deployed · ${u.lost} lost<br>Morale ${round(u.morale)}% · Supplies ${round(u.supply*100)}%</p>`).join('')}
+<button class="on" onclick="watchWar(${f.a})">Watch</button>
+<button onclick="active=${f.a};ceasefire()">Make peace</button></div>`}).join('')||'No active conflicts'}
+<h3>Recent conflicts</h3>
+${(S.wars||[]).map(([from,to,a,b,left,right,outcome,winner,ruin])=>`<div class="life">${from}–${to} · ${names.get(a)} / ${names.get(b)}
+<small>${outcomes[outcome]}${winner>=0?' · '+names.get(winner)+' prevailed':''}<br>Losses · ${left} / ${right}${ruin>=0?'<br>Destroyed · '+lots[ruin][0]:''}</small></div>`).join('')||'No campaigns recorded.'}`
+}
+function drawWars(){
+for(let f of S.fronts||[]){
+let a=by(f.a),b=by(f.b)
+if(!a||!b)continue
+let p=locationAt(a.t,b.t,f.line),progress=min(1,(S.year-f.start+acc)/f.meet)
+let engage=progress>=1
+let angle=Math.atan2(b.t.t-a.t.t,b.t.x-a.t.x),dx=cos(angle),dy=sin(angle)
+for(let side of [0,1]){
+let n=side?b:a,d=side?-1:1,color=flags[n.id%6],era=age(n)
+let pos=locationAt(a.t,b.t,side?1-progress*(1-f.line):progress*f.line)
+let x=pos.x-d*dx*54,y=pos.y-d*dy*54
+q.strokeStyle=color;q.lineWidth=3;q.setLineDash([9,14]);q.lineDashOffset=-clock*20
+q.beginPath();q.moveTo(n.t.x,n.t.t);q.lineTo(x,y);q.stroke();q.setLineDash([])
+let supplyProgress=(clock*.18)%1
+if(f.sides[side].supply>0)box(n.t.x+(x-n.t.x)*supplyProgress,n.t.t+(y-n.t.t)*supplyProgress,10,9,'#e8b06b')
+if(z<.4){box(x,y-18,19,20,color);continue}
+let naval=pos.sea
+for(let k=0;k<min(naval?2:5,f.sides[side].size);k++){
+let row=k-(naval?.5:2),step=sin(clock*6+k)
+let offset=(naval?54:37)*row,rank=k%2*23*d
+let l=x-dy*offset+dx*(step*3-rank),t=y+dx*offset-dy*rank+abs(step)*3
+q.fillStyle='#10234055';q.beginPath();q.ellipse(l,t+3,naval?24:12,6,0,0,7);q.fill()
+if(naval){
+box(l,t,24,10,'#6d4736');box(l,t-5,19,7,color);box(l,t-34,2,31,'#c68956')
+box(l+6,t-30,11,18,era>=3?'#75869c':'#fff0c8')
+}else if(era>=3){
+let hover=era>=5?12+sin(clock*3)*4:0
+box(l,t,16,6,'#30334b');box(l,t-8-hover,15,10,color);box(l,t-15-hover,9,7,'#607188')
+box(l+dx*d*12,t-12-hover+dy*d*12,5,4,'#29364c')
+}else{
+box(l-4,t-6+step,4,8,'#3a2a30');box(l+4,t-6-step,4,8,'#3a2a30')
+box(l,t-17,9,12,color);box(l,t-25,8,9,'#ecb28a');box(l,t-29,10,7,'#99aabd')
+box(l+9*d,t-20+step*3,4,14,'#b6cad4')
+box(l+6*d,t-14,7,10,color);box(l+6*d,t-12,3,4,'#ffed92')
+q.strokeStyle='#e4ecff';q.lineWidth=2;q.beginPath();q.moveTo(l+8*d,t-13);q.lineTo(l+16*d+step*5,t-35+step*6);q.stroke()
+}}
+let pole=x-d*32
+box(pole,y-100,3,77,'#765744');box(pole+12,y-100,14,18,color)
+if(engage){
+let t=(clock*(era>=3?1.8:.78)+side*.5)%1
+let sx=p.x+d*dx*(t-.5)*108,sy=p.y+d*dy*(t-.5)*108-16-(era<3?sin(t*Math.PI)*58:0)
+box(sx,sy,era>=5?6:3,5,era>=5?'#74ffff':'#ffce51')
+if(era>=3){
+q.strokeStyle=era>=5?'#94ffff':'#ffca63';q.lineWidth=3
+q.beginPath();q.moveTo(sx,sy);q.lineTo(sx-d*dx*18,sy-d*dy*18);q.stroke()}
+if(t>.78)for(let k=0;k<8;k++){
+let r=(t-.78)*100;box(sx+cos(k*3)*r,sy+sin(k*3)*r,4,5,k%2?'#ff8a37':'#fff1ab')}
+}}
+}}
+
 function tick(){syncTerrain();
 S.year++
 reshape()
@@ -355,19 +523,19 @@ if(age(n)>a)n.milestones.push([S.year,age(n)])
 if((S.year-n.born)%40==0&&rng()<.38)adapt(n,biomes[b]+' · '+n.sky)
 if(n.parent!=null&&S.year-n.born==160&&records().find(m=>m.id==n.parent)?.lang==n.lang){n.lang=n.lang.slice(0,3)+pick(['ari','ven','oa','atu'])+pick(['la','ti','ka','ne']);note(n.name+' developed the '+n.lang+' language')}
 let enemy=by(n.war),friend=by(n.ally)
-if(enemy){n.p=max(0,n.p-Math.ceil(enemy.p*.029*(1+age(enemy)*.1)/(1+a*.09+(n.gov?.policy===2&&n.gov?.head>=0&&n.gov.funded ? .25 : 0))));if(rng()<.035){enemy.war=n.war=null;enemy.truce=n.truce=S.year+12;note(n.name+' signed a truce with '+enemy.name)}}
+if(enemy){if(!frontOf(n.id))mobilize(n,enemy)}
 else if(friend){exchange(n,friend);shipGrain(n,friend);n.tech+=.36;n.food=min(100,n.food+1);if(!(n.pact>S.year)&&rng()<.009){friend.ally=n.ally=null;note(n.name+" ended trade with "+friend.name)}}
-else if(rng()<.025){let other=S.ns.filter(m=>m!=n&&dist(m.t,n.t)<900+a*500&&!by(m.war)&&!by(m.ally)).sort((l,r)=>dist(n.t,l.t)-dist(n.t,r.t))[0];if(other){let war=!(n.truce>S.year||other.truce>S.year)&&rng()<n.mood*.48+(n.gov?.form===4 ? .28 : 0)+(n.food<30?.35:0)-(n.gov?.form===5 ? .15 : 0),key=war?'war':'ally';n[key]=other.id;other[key]=n.id;note(n.name+(war?' attacked ':' began trading with ')+other.name)}}
+else if(rng()<.025){let other=S.ns.filter(m=>m!=n&&dist(m.t,n.t)<900+a*500&&!by(m.war)&&!by(m.ally)).sort((l,r)=>dist(n.t,l.t)-dist(n.t,r.t))[0];if(other){let war=!(n.truce>S.year||other.truce>S.year)&&rng()<n.mood*.48+(n.gov?.form===4 ? .28 : 0)+(n.food<30?.35:0)-(n.gov?.form===5 ? .15 : 0),key=war?'war':'ally';n[key]=other.id;other[key]=n.id;if(war)mobilize(n,other);note(n.name+(war?' attacked ':' began trading with ')+other.name)}}
 if(n.p>185&&S.ns.length<40&&rng()<.017){
 for(let k=0;k<40;k++){let t=pick(tiles);if(!t.water&&!t.lava&&t.h>1&&dist(t,n.t)<640+a*200+has(3)*290&&S.ns.every(m=>dist(m.t,t)>255)){n.p-=60;found(t,n);break}}}
 }
-clean()
+campaigns();clean()
 if(focusCitizen&&!quiet){
 let n=by(focusCitizen.nation)
 if(!n||n.roll.first>focusCitizen.id){flash('Resident left the census · Check Following for saved lives');focusCitizen=null}
 }
 saveFrame()}
-function clean(){S.ns=S.ns.filter(n=>{census(n);succession(n);if(!n.p){n.died=S.year;n.cause=n.loss?n.loss:n.force?n.sky:by(n.war)?'War with '+by(n.war).name:n.food<33?'Famine':'Population collapse';(S.dead??=[]).push(structuredClone(n));note(n.name+' fell · '+n.cause)};return n.p>0});if(!S.ns.length)speed(0)}
+function clean(){endFallenWars();S.ns=S.ns.filter(n=>{census(n);succession(n);if(!n.p){n.died=S.year;n.cause=n.loss?n.loss:n.force?n.sky:by(n.war)?'War with '+by(n.war).name:n.food<33?'Famine':'Population collapse';(S.dead??=[]).push(structuredClone(n));note(n.name+' fell · '+n.cause)};return n.p>0});if(!S.ns.length)speed(0)}
 function saveFrame(){hist.push({...structuredClone({...S,ns:S.ns.map(snapshotNation),edits:undefined,dead:null,log:null}),edits:S.edits?.slice(),dead:[...(S.dead||[])],log:S.log.slice()});if(hist.length>501)hist.shift()}
 function speed(v){if(v&&busy)return;if(v&&['Worlds','Life story','Residents','Following'].includes(view))closePanel();rate=v;$('#play').textContent=v?'❚❚':'▶︎';$('#play').title=v?'Pause':'Play';[...$('#time').children].forEach((b,i)=>b.className=i>2&&v==[1,5,25][i-3]?'on':'')}
 let earthButton=document.createElement('button')
@@ -377,7 +545,7 @@ function select(i){tool=i;[...$('footer').children].forEach((b,j)=>b.className=j
 async function newWorld(){speed(0);if(await persist()){reset();makeWorld('World '+(library.length+1));persist()}}
 function reset(){focusCitizen=null;S={year:0,r:floor(random()*1e6),ns:[],log:[],count:0};S.dead=[];S.revised=true;S.version=2;S.seed=S.r;terrain(S.r);hist=[];fx=[];saveFrame();fit();speed(0);select(1);closePanel()}
 function closePanel(){panel.style.display='none';view=''}
-function visit(id){focusCitizen=null;let n=by(id);if(!n)return;z=min(2.25,W/370,H/520);X=W*.5-z*n.t.x;Y=H*.51-z*n.t.t;active=id;dialog='';closePanel();select(0);flash(n.name+' · Tap to inspect')}
+function visit(id){followingWar=null;focusCitizen=null;let n=by(id);if(!n)return;z=min(2.25,W/370,H/520);X=W*.5-z*n.t.x;Y=H*.51-z*n.t.t;active=id;dialog='';closePanel();select(0);flash(n.name+' · Tap to inspect')}
 // Residents have consecutive IDs within a settlement. Birth groups share
 // historical conditions. Deaths and departures retire the oldest IDs first.
 const jobs=['Farmer','Builder','Scout','Healer','Miner','Merchant','Scholar','Engineer','Pilot']
@@ -522,7 +690,7 @@ r.first=r.groups[j+1]?.[0]??r.next}
 let retired=r.first
 if(retired>old)r.exits.push([retired,S.year,0])
 r.first=max(r.first,r.next-n.p)
-if(r.first>retired)r.exits.push([r.first,S.year,n.force?1:by(n.war)?2:n.food<33?3:4])
+if(r.first>retired)r.exits.push([r.first,S.year,n.battleYear===S.year?2:n.force?1:by(n.war)?2:n.food<33?3:4])
 let need=n.p-(r.next-r.first)
 if(need>0){
 let from=r.next,to=r.next
@@ -687,7 +855,7 @@ ${n.changes.slice(-10).reverse().map(([y,t,r])=>'<small>'+y+' · '+t+' · '+r+'<
 }
 function timeline(){
 let all=records().sort((a,b)=>a.born-b.born),old=all.find(n=>n.died==null),langs=a=>new Set(a.map(n=>n.lang)).size
-return `<button class="on" onclick="branchMenu()">Worlds</button><button onclick="speed(0);show('Following')">★ Following</button><button onclick="show('Timeline')">Lifespans</button><button onclick="show('History')">Events</button>
+return `<button class="on" onclick="branchMenu()">Worlds</button><button onclick="speed(0);show('Following')">★ Following</button><button onclick="show('Timeline')">Lifespans</button><button onclick="show('History')">Events</button><button onclick="show('Wars')">Wars</button>
 <p>Year ${S.year} · ${S.ns.length} living · ${all.length-S.ns.length} fallen<br>Languages · ${langs(S.ns)} living / ${langs(all)} recorded<br>Oldest living · ${old?link(old)+' '+(S.year-old.born)+' yr':'None'}</p>
 ${all.map(n=>`<div class="life">${link(n)} ${n.born} – ${n.died??'now'} · ${biomes[n.t.b]}
 <div style="background:#08192b"><div style="height:6px;background:${n.died==null?'#65e3bf':'#ed9078'};margin-left:${100*n.born/(S.year+1)}%;width:${100*((n.died??S.year)-n.born+1)/(S.year+1)}%"></div></div>
@@ -702,11 +870,12 @@ if(v=='Guide')body='<p>Plant life in any biome. Meadows feed more people. Harsh 
 if(v=='Confirm')body='Save this world and start another?<br><button onclick="newWorld()">Create new world</button><button onclick="closePanel()">Cancel</button>'
 if(v=='Timeline')body=timeline()
 if(v=='Species report')body=report(records().find(m=>m.id==active))
+if(v=='Wars')body=warList()
 if(v=='History')body='<button onclick="show(\'Timeline\')">Lifespans</button> Recent events'+S.log.map(([y,s])=>'<p>Year '+y+' · '+s+'</p>').join('')||'Plant a seed to begin.'
 if(v=='Nations')body=S.ns.map(m=>'<button onclick="visit('+m.id+')">'+m.name+' · '+m.p+' people</button>').join('')||'No living nations.'
 if(v=='Production')body=n?'<button onclick="show(\'Visit\')">Back to town</button>'+townReport(n):'This town has fallen.'
 if(v=='Government')body=cabinet(n)
-if(v=='Visit')body=!n?'This nation has fallen.':`<b>${biomes[n.t.b]} · ${ages[age(n)]} Age</b><br>${n.sky||'Clear'} · ${n.force?'×'+n.power+' for '+(n.end-S.year)+' years':'Natural'} ${n.force?'<button onclick="natural()">Restore</button>':''}<p>${n.p} people · ${round(n.food)}% food<br>Language · ${n.lang}<br>Lineage · ${n.genes.map(k=>traits[k]).join(', ')||'Human'}<br>${by(n.war)?'At war with '+by(n.war).name:by(n.ally)?'Trading with '+by(n.ally).name:'Independent'}</p>${by(n.war)?'<button onclick="ceasefire()">Make peace</button>':''}<button onclick="visit(active)">Zoom to town</button><button class="on" onclick="people()">Residents</button><button onclick="show('Production')">Production</button><button onclick="enterMine(active)">Underground</button><button onclick="show('Government')">Government</button><button class="on" onclick="inspectRecord(active)">Species report</button><button onclick="speed(0);show('Timeline')">Timeline</button><small>Open Residents to talk to a citizen or follow a family.</small>`
+if(v=='Visit')body=!n?'This nation has fallen.':`<b>${biomes[n.t.b]} · ${ages[age(n)]} Age</b><br>${n.sky||'Clear'} · ${n.force?'×'+n.power+' for '+(n.end-S.year)+' years':'Natural'} ${n.force?'<button onclick="natural()">Restore</button>':''}<p>${n.p} people · ${round(n.food)}% food<br>Language · ${n.lang}<br>Lineage · ${n.genes.map(k=>traits[k]).join(', ')||'Human'}<br>${by(n.war)?'At war with '+by(n.war).name:by(n.ally)?'Trading with '+by(n.ally).name:'Independent'}</p>${by(n.war)?'<button onclick="ceasefire()">Make peace</button><button onclick="watchWar(active)">Watch war</button>':''}<button onclick="visit(active)">Zoom to town</button><button class="on" onclick="people()">Residents</button><button onclick="show('Production')">Production</button><button onclick="enterMine(active)">Underground</button><button onclick="show('Government')">Government</button><button class="on" onclick="inspectRecord(active)">Species report</button><button onclick="speed(0);show('Timeline')">Timeline</button><small>Open Residents to talk to a citizen or follow a family.</small>`
 panel.innerHTML='<button style="float:right" onclick="closePanel()">✕</button><h2>'+(v=='Visit'&&n?n.name:v)+'</h2>'+body;if(v==='Landscape')landOptions()}
 function nearest(x,y){let d=Infinity,t;for(let m of tiles){let f=abs(x-m.x)+2*abs(y-m.t+10);if(f<d){d=f;t=m}}return d<32?t:null}
 function natural(){let n=by(active);if(!n)return;n.end=0;climate(n);saveFrame();show(view)}
@@ -733,7 +902,7 @@ function pair(){
 let [[x,y],[a,b]]=points.values()
 return [(x+a)/2,(y+b)/2,max(1,hypot(x-a,y-b))]
 }
-C.onpointerdown=e=>{
+C.onpointerdown=e=>{followingWar=null;
 C.setPointerCapture(e.pointerId);points.set(e.pointerId,[e.clientX,e.clientY])
 if(points.size==1)drag=[e.clientX,e.clientY,X,Y]
 else{drag=null;pinch=pair();mouse=null}}
@@ -923,7 +1092,7 @@ e.timber=min(260,e.timber+wood*hands)
 e.stone=min(320,e.stone+hands*(n.t.h>=5?1.7:.8)*(e.built>=5?1.65:1))
 mining(n,e,hands)
 let project=lots[e.built]
-if(project&&n.p>=project[5]){
+if(project&&n.p>=project[5]&&!(n.rebuild>S.year)){
 let [name,,,logs,stone]=project
 let progress=min(1-e.work,(.1+hands*.045)*(e.built>=7?1.5:1)*(n.gov?.policy===1&&n.gov.head>=0&&n.gov.funded?1.35:1),e.timber/logs,e.stone/stone)
 e.timber=max(0,e.timber-progress*logs);e.stone=max(0,e.stone-progress*stone)
@@ -952,7 +1121,7 @@ function townReport(n){
 let e=n.city
 if(!e)return '<small>Production begins next year.</small>'
 let site=lots[e.built],crop=crops[n.t.b]
-return `<h3>Settlement · ${e.built} districts</h3>
+return `<h3>Settlement · ${e.built} districts</h3>${n.rebuild>S.year?'Repairs until year '+n.rebuild+'<br>':''}
 ${lots.slice(0,e.built).map(x=>x[0]).join(' · ')}
 <p>Housing · ${housing(e,age(n))} places<br>${crop} · ${e.harvest} harvested / ${e.demand} needed<br>Grain reserve · ${e.grain}<br>Traded grain · ${e.imported} in / ${e.exported} out<br>Timber · ${floor(e.timber)} &nbsp; Stone · ${floor(e.stone)}</p>
 ${site?`<b>Next · ${site[0]}</b><br><progress style="width:100%;accent-color:#85d95b" value="${e.work}" max="1"></progress><small>${floor(e.work*100)}% built · ${site[5]} people required<br>Remaining · ${Math.ceil(site[3]*(1-e.work))} timber and ${Math.ceil(site[4]*(1-e.work))} stone</small>`:'All districts built'}${mineSummary(n)}`
@@ -1024,7 +1193,7 @@ for(let d of [-1,1])box(l+d*8,b-5,4,6,'#3b2c3a')
 
 function town(n){
 let {x,t:y}=n.t,a=age(n),c=flags[n.id%6],enemy=by(n.war)||by(n.ally)
-if(enemy){q.strokeStyle=by(n.war)?'#ff5555':'#fffeaa';q.setLineDash([10,12]);q.lineDashOffset=-clock*12;q.lineWidth=4;q.beginPath();q.moveTo(x,y);q.lineTo(enemy.t.x,enemy.t.t);q.stroke();q.setLineDash([])}
+if(enemy&&!by(n.war)){q.strokeStyle=by(n.war)?'#ff5555':'#fffeaa';q.setLineDash([10,12]);q.lineDashOffset=-clock*12;q.lineWidth=4;q.beginPath();q.moveTo(x,y);q.lineTo(enemy.t.x,enemy.t.t);q.stroke();q.setLineDash([])}
 let b=n.t.b,wall=['#fff0cf','#bf8965','#ffd38c','#ffe3db','#bf8447'][b],roof=['#dd5534','#dffaff','#ed974a','#bf4284','#329c75'][b]
 if(z<.32){box(x,y-28,46,34,wall);box(x,y-40,51,14,roof);box(x,y-63,22,25,c);return}
 let e=n.city||townStart(n)
@@ -1152,13 +1321,14 @@ let dt=min(.15,(now-last)/1000);last=now;acc+=dt*rate;if(rate)clock+=dt*Math.sqr
 while(acc>=1){acc--;tick();if(view&&view!='Species report'&&view!='Timeline'&&view!='History'&&view!='Landscape')show(view)}
 if(mineId!=null)drawMine();else if(playback)drawReplay(dt,now);else render(now)
 requestAnimationFrame(frame)}
-function render(now){crowd=[];syncTerrain(true);
+function render(now){crowd=[];syncTerrain(true);trackWar();
 let bg=g.createLinearGradient(0,0,0,H);bg.addColorStop(0,'#168bc1');bg.addColorStop(.55,'#15add1');bg.addColorStop(1,'#117db3');g.fillStyle=bg;g.fillRect(0,0,W,H)
 g.save();g.translate(X,Y);g.scale(z,z);q=g
 for(let j=0;j<1700;j++){g.fillStyle='rgba(176,251,255,'+(.22+.18*sin(now*.002+j))+')';g.fillRect((j*379%4201)-2100+sin(j+now*.0006)*10,(j*j*13%2609)-1300,9+j%25,3)}
 let sx=max(0,floor(2700-X/z)),sy=max(0,floor(1500-Y/z)),sw=min(5400-sx,Math.ceil(W/z)+2),sh=min(3000-sy,Math.ceil(H/z)+2)
 if(sw>0&&sh>0)g.drawImage(scene,sx,sy,sw,sh,sx-2700,sy-1500,sw,sh)
 drawWater();S.ns.filter(n=>abs(X+n.t.x*z-W/2)<W/2+200*z&&abs(Y+n.t.t*z-H/2)<H/2+265*z).sort((a,b)=>a.t.t-b.t.t).forEach(town)
+drawWars()
 if(mouse&&!drag){let x=(mouse[0]-X)/z,y=(mouse[1]-Y)/z,t=nearest(x,y)
 if(tool==1&&t){poly('#fff8',t.x-22,t.t-10,t.x,t.t-21,t.x+22,t.t-10,t.x,t.t+1)}
 if(tool>=9){let p=mapPoint(x,y);g.strokeStyle='#fff';g.lineWidth=2/z;g.beginPath();g.ellipse(p.x,p.t-10,28*brush,14*brush,0,0,7);g.stroke()}
@@ -1399,6 +1569,8 @@ check(previous===r.first)
 registers.set(n.id,r)
 }}
 
+if(n.battleYear!=null)check(int(n.battleYear))
+if(n.rebuild!=null)check(int(n.rebuild))
 if(n.pact!=null)check(int(n.pact))
 if(n.gov){
 let p=n.gov
@@ -1434,6 +1606,14 @@ let lastYear=0
 for(let h of [...frames,state]){
 check(int(h.year)&&h.year>=lastYear&&int(h.r)&&int(h.count)&&int(h.seed)&&h.seed===state.seed&&list(h.ns,40))
 lastYear=h.year;if(h!==state)h.ns.forEach(n=>nation(n,true))
+if(h.fronts){
+check(list(h.fronts,30))
+for(let f of h.fronts){
+check(int(f.a)&&int(f.b)&&f.a!==f.b&&h.ns.some(n=>n.id===f.a)&&h.ns.some(n=>n.id===f.b))
+check(int(f.start,h.year)&&int(f.meet)&&f.meet>0&&Number.isFinite(f.line)&&f.line>=0&&f.line<=1)
+check(list(f.sides,2)&&f.sides.length===2&&f.sides.every(u=>int(u.size)&&int(u.lost)&&Number.isFinite(u.morale)&&Number.isFinite(u.supply)))}
+}
+if(h.wars)check(list(h.wars,100)&&h.wars.every(w=>list(w,10)&&w.length===10&&w.every(Number.isSafeInteger)&&int(w[6],4)&&int(w[8]+1,9)))
 if(h.favorites)check(list(h.favorites,50000)&&h.favorites.every(k=>typeof k==='string'&&/^\d+:\d+$/.test(k)))
 if(h.edits)check(list(h.edits,10000)&&h.edits.every(e=>list(e,5)&&Number.isInteger(e[0])&&abs(e[0])<=130&&Number.isInteger(e[1])&&abs(e[1])<=130&&int(e[2],16)&&int(e[3],7)&&int(e[4])))
 if(h!==state)check(int(h.dead,state.dead.length)&&list(h.log,3000)&&h.log.every(i=>int(i,events.length-1)))
@@ -1503,6 +1683,8 @@ ${[['never','No event stop'],['war','Stop at war'],['loss','Before a nation fall
 function ceasefire(){
 let n=by(active),other=n&&by(n.war)
 if(!other)return
+let f=frontOf(n.id)
+if(f){resolveWar(f,0);saveFrame();show(view);persist();return}
 n.war=other.war=null;n.truce=other.truce=S.year+30
 note(n.name+' and '+other.name+' accepted 30 years of peace')
 saveFrame();show(view==='Government'?'Government':'Visit');persist()}
