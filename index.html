@@ -272,7 +272,7 @@ if(records().some(n=>n.name==name))name+=' '+id
 let n={id,name,t:townTile(t),p:parent?60:35,tech:parent?parent.tech*.88:0,food:75,genes:parent?[...parent.genes]:[],lang:(parent?parent.lang.slice(0,2):pick(['Lu','Ro','Ki','Va','Se']))+pick(['mai','to','nak','shu','rè','vaa'])+pick(['i','a','u']),mood:rng(),weather:0,end:0,born:S.year,ally:null,war:null}
 n.parent=parent?.id??null
 if(parent&&rng()<.76)n.lang=parent.lang
-n.peak=n.p;n.goods=[];n.contacts=[];n.changes=[];n.style=floor(rng()*4);n.milestones=[[S.year,age(n)]]
+n.city=townStart(n);n.peak=n.p;n.goods=[];n.contacts=[];n.changes=[];n.style=floor(rng()*4);n.milestones=[[S.year,age(n)]]
 if(!parent)adapt(n,'Founders')
 climate(n);S.ns.push(n);note(parent?name+' broke away from '+parent.name:name+' settled the '+biomes[t.b]);return n}
 const goods=['Grain','Furs','Glass','Silk','Hardwood'],styles=['Gabled halls','Stepped towers','Courtyard houses','Spired lodges']
@@ -327,7 +327,7 @@ for(let n of [...S.ns]){
 let b=n.t.b,a=age(n),has=k=>+n.genes.includes(k)
 climate(n)
 let cap=(240+(n.t.fresh?95:0)+120*a+has(b)*160+has(5)*(n.t.h<=2?70:0)+has(6)*(n.t.h>=6?90:0)+has(7)*35+n.goods.includes(0)*65)*[1.35,.74,.62,1.1,1.22][b]
-n.food=max(0,min(100,n.food+(n.t.fresh?.34:0)+2.5-2.6*n.p/cap+n.weather+(rng()-.51)*6))
+n.food=max(0,min(100,n.food+develop(n)+(n.t.fresh?.34:0)+2.5-2.6*n.p/cap+n.weather+(rng()-.51)*6))
 n.p=max(0,n.p+round(n.p*(n.food<12?-.08:n.food<33?-.012:.021+has(0)*.006)+rng()*2-1))
 n.tech+=(.48+n.food/160+.15*a+n.goods.length*.06)*[1,1.25,1.38,1.1,.97][b]
 if(age(n)>a)note(n.name+' entered the '+ages[a+1]+' Age')
@@ -337,7 +337,7 @@ if((S.year-n.born)%40==0&&rng()<.38)adapt(n,biomes[b]+' · '+n.sky)
 if(n.parent!=null&&S.year-n.born==160&&records().find(m=>m.id==n.parent)?.lang==n.lang){n.lang=n.lang.slice(0,3)+pick(['ari','ven','oa','atu'])+pick(['la','ti','ka','ne']);note(n.name+' developed the '+n.lang+' language')}
 let enemy=by(n.war),friend=by(n.ally)
 if(enemy){n.p=max(0,n.p-Math.ceil(enemy.p*.029*(1+age(enemy)*.1)/(1+a*.09)));if(rng()<.035){enemy.war=n.war=null;note(n.name+' signed a truce with '+enemy.name)}}
-else if(friend){exchange(n,friend);n.tech+=.36;n.food=min(100,n.food+1);if(rng()<.009)friend.ally=n.ally=null}
+else if(friend){exchange(n,friend);shipGrain(n,friend);n.tech+=.36;n.food=min(100,n.food+1);if(rng()<.009)friend.ally=n.ally=null}
 else if(rng()<.025){let other=S.ns.filter(m=>m!=n&&dist(m.t,n.t)<900+a*500&&!by(m.war)&&!by(m.ally)).sort((l,r)=>dist(n.t,l.t)-dist(n.t,r.t))[0];if(other){let war=!(n.truce>S.year||other.truce>S.year)&&rng()<n.mood*.58+(n.food<30?.35:0),key=war?'war':'ally';n[key]=other.id;other[key]=n.id;note(n.name+(war?' attacked ':' began trading with ')+other.name)}}
 if(n.p>185&&S.ns.length<40&&rng()<.017){
 for(let k=0;k<40;k++){let t=pick(tiles);if(!t.water&&!t.lava&&t.h>1&&dist(t,n.t)<640+a*200+has(3)*290&&S.ns.every(m=>dist(m.t,t)>255)){n.p-=60;found(t,n);break}}}
@@ -353,10 +353,10 @@ function select(i){tool=i;[...$('footer').children].forEach((b,j)=>b.className=j
 async function newWorld(){speed(0);if(await persist()){reset();makeWorld('World '+(library.length+1));persist()}}
 function reset(){S={year:0,r:floor(random()*1e6),ns:[],log:[],count:0};S.dead=[];S.revised=true;S.version=2;S.seed=S.r;terrain(S.r);hist=[];fx=[];saveFrame();fit();speed(0);select(1);closePanel()}
 function closePanel(){panel.style.display='none';view=''}
-function visit(id){let n=by(id);if(!n)return;z=min(2.3,W/240);X=W*(W<700?.5:.36)-z*n.t.x;Y=H*(W<700?.41:.6)-z*n.t.t;active=id;dialog='';show('Visit')}
+function visit(id){let n=by(id);if(!n)return;z=min(2.25,W/370,H/520);X=W*.5-z*n.t.x;Y=H*.51-z*n.t.t;active=id;dialog='';closePanel();select(0);flash(n.name+' · Tap to inspect')}
 function talk(i){let n=by(active);if(!n)return
 let role=['grower','inventor','scout'][i],other=by(n.war) || by(n.ally)
-dialog='“'+n.lang+'! I’m '+n.name.slice(0,2)+['mi','ro','na'][i]+', a '+role+'. '+[n.weather<0?'The fields are ruined. We need rain.':n.food<35?'Our stores are nearly empty.':'We have enough food for winter.',age(n)>=5?'I maintain the sky lanes.':'We’re working toward the '+ages[age(n)+1]+' Age.',other?(by(n.war)?'We’re fighting ':'I carry goods to ')+other.name+'.':'I explore the '+biomes[n.t.b]+'.'][i]+'”';show('Visit')}
+dialog='“'+n.lang+'! I’m '+n.name.slice(0,2)+['mi','ro','na'][i]+', a '+role+'. '+[n.city?.demand?'We gathered '+n.city.harvest+' units of '+crops[n.t.b].toLowerCase()+'. We need '+n.city.demand+' to feed the town.': 'The first crop is still growing.',age(n)>=5?'I maintain the sky lanes.':'We’re working toward the '+ages[age(n)+1]+' Age.',other?(by(n.war)?'We’re fighting ':'I carry goods to ')+other.name+'.':'I explore the '+biomes[n.t.b]+'.'][i]+'”';show('Visit')}
 function inspectRecord(id){active=id;speed(0);show('Species report');panel.scrollTop=0}
 function link(n){return '<button onclick="inspectRecord('+n.id+')">'+n.name+'</button>'}
 function site(id){let n=records().find(m=>m.id==id);project(n.t);z=1.25;X=W*.4-z*n.t.x;Y=H*.48-z*n.t.t;closePanel();flash(n.name+' · '+biomes[n.t.b]+' · Year '+n.born)}
@@ -366,7 +366,7 @@ return `<h3>${n.name} · Human</h3>
 ${n.died==null?'<button onclick="visit('+n.id+')">Visit</button>':'Fell in '+n.died+' · '+n.cause+' <button onclick="site('+n.id+')">Locate</button>'}
 <button onclick="show('Timeline')">Timeline</button>
 <p>${biomes[n.t.b]} · Elevation ${n.t.h} · ${n.t.fresh?"Fresh water":"Rain-fed"} · ${n.sky}<br>Founded ${n.born} · ${(n.died??S.year)-n.born} years<br>Population ${n.p} · Peak ${n.peak}<br>Food ${round(n.food)}% · ${ages[age(n)]} Age</p>
-<h3>Ancestry</h3>Origin · ${rel?link(rel):n.parent===undefined?'Unrecorded':'Seeded here'}<br>Descendants · ${kids.map(link).join('')||'None'}
+${townReport(n)}<h3>Ancestry</h3>Origin · ${rel?link(rel):n.parent===undefined?'Unrecorded':'Seeded here'}<br>Descendants · ${kids.map(link).join('')||'None'}
 <h3>Population traits</h3>${n.genes.map(k=>traits[k]).join(' · ')||'No recorded traits'}
 ${n.changes.slice(-10).reverse().map(([y,t,r])=>'<small>'+y+' · '+t+' · '+r+'</small>').join('')}
 <h3>Culture & exchange</h3>${n.lang} · ${styles[n.style]}<br>Exports · ${goods[n.t.b]}<br>Imports · ${n.goods.map(i=>goods[i]).join(', ')||'None'}<br>Trade contacts · ${all.filter(m=>n.contacts.includes(m.id)).map(link).join('')||'None'}
@@ -388,17 +388,18 @@ if(v=='Timeline')body=timeline()
 if(v=='Species report')body=report(records().find(m=>m.id==active))
 if(v=='History')body='<button onclick="show(\'Timeline\')">Lifespans</button> Recent events'+S.log.map(([y,s])=>'<p>Year '+y+' · '+s+'</p>').join('')||'Plant a seed to begin.'
 if(v=='Nations')body=S.ns.map(m=>'<button onclick="visit('+m.id+')">'+m.name+' · '+m.p+' people</button>').join('')||'No living nations.'
-if(v=='Visit')body=!n?'This nation has fallen.':`<b>${biomes[n.t.b]} · ${ages[age(n)]} Age</b><br>${n.sky||'Clear'} · ${n.force?'×'+n.power+' for '+(n.end-S.year)+' years':'Natural'} ${n.force?'<button onclick="natural()">Restore</button>':''}<p>${n.p} people · ${round(n.food)}% food<br>Language · ${n.lang}<br>Lineage · ${n.genes.map(k=>traits[k]).join(', ')||'Human'}<br>${by(n.war)?'At war with '+by(n.war).name:by(n.ally)?'Trading with '+by(n.ally).name:'Independent'}</p>${by(n.war)?'<button onclick="ceasefire()">Make peace</button>':''}<button onclick="visit(active)">Zoom to town</button><button class="on" onclick="inspectRecord(active)">Species report</button><button onclick="speed(0);show('Timeline')">Timeline</button><br>Talk to a resident<br><button onclick="talk(0)">Grower</button><button onclick="talk(1)">Inventor</button><button onclick="talk(2)">Scout</button><p>${dialog}</p>`
+if(v=='Production')body=n?'<button onclick="show(\'Visit\')">Back to town</button>'+townReport(n):'This town has fallen.'
+if(v=='Visit')body=!n?'This nation has fallen.':`<b>${biomes[n.t.b]} · ${ages[age(n)]} Age</b><br>${n.sky||'Clear'} · ${n.force?'×'+n.power+' for '+(n.end-S.year)+' years':'Natural'} ${n.force?'<button onclick="natural()">Restore</button>':''}<p>${n.p} people · ${round(n.food)}% food<br>Language · ${n.lang}<br>Lineage · ${n.genes.map(k=>traits[k]).join(', ')||'Human'}<br>${by(n.war)?'At war with '+by(n.war).name:by(n.ally)?'Trading with '+by(n.ally).name:'Independent'}</p>${by(n.war)?'<button onclick="ceasefire()">Make peace</button>':''}<button onclick="visit(active)">Zoom to town</button><button onclick="show('Production')">Production</button><button class="on" onclick="inspectRecord(active)">Species report</button><button onclick="speed(0);show('Timeline')">Timeline</button><br>Talk to a resident<br><button onclick="talk(0)">Grower</button><button onclick="talk(1)">Inventor</button><button onclick="talk(2)">Scout</button><p>${dialog}</p>`
 panel.innerHTML='<button style="float:right" onclick="closePanel()">✕</button><h2>'+(v=='Visit'&&n?n.name:v)+'</h2>'+body;if(v==='Landscape')landOptions()}
 function nearest(x,y){let d=Infinity,t;for(let m of tiles){let f=abs(x-m.x)+2*abs(y-m.t+10);if(f<d){d=f;t=m}}return d<32?t:null}
 function natural(){let n=by(active);if(!n)return;n.end=0;climate(n);saveFrame();show(view)}
 function act(x,y){if(playback||busy||!ready)return;
 syncTerrain()
 if(tool>=9)return landscape(mapPoint(x,y),tool-9,tool===11?1:brush)
-let label=S.ns.find(m=>abs(m.t.x-x)*z<38&&abs(m.t.t-181-y)*z<14)
+let label=S.ns.find(m=>abs(m.t.x-x)*z<38&&abs(m.t.t-227-y)*z<14)
 if(label&&tool!=1){x=label.t.x;y=label.t.t}
 let t=nearest(x,y),near=S.ns.filter(n=>hypot(x-n.t.x,y-n.t.t)<(tool>=2&&tool<=6?230:126)).sort((a,b)=>hypot(x-a.t.x,y-a.t.t)-hypot(x-b.t.x,y-b.t.t)),n=near[0]
-if(tool==0){n=label||n;if(n){active=n.id;dialog="";show("Visit")}else flash(t?(t.water||biomes[t.b])+(t.fresh?' · Fresh water':''):'Ocean');return}
+if(tool==0){n=label||n||S.ns.find(m=>abs(m.t.x-x)<160&&abs(y-m.t.t+36)<146);if(n){active=n.id;dialog="";show("Visit")}else flash(t?(t.water||biomes[t.b])+(t.fresh?' · Fresh water':''):'Ocean');return}
 if(tool==1){if(!t||t.water||t.lava)return flash('Choose dry land');if(S.ns.some(m=>dist(t,m.t)<205))return flash('Choose open land farther away');found(t);select(0);speed(1)}
 else{
 if((tool===5||tool===6)&&t)landscape(t,tool===6?12:13,tool===6?5:3,true)
@@ -430,12 +431,162 @@ drag=null;if(points.size>=2)pinch=pair();if(e.pointerType=='touch')mouse=null}
 C.onwheel=e=>zoom(Math.exp(-e.deltaY*.001),e.clientX,e.clientY)
 onkeydown=e=>{if(playback){if(e.code=="Space")toggleReplay();if(e.key=="Escape")finishReplay();e.preventDefault();return}if(e.code=='Space'){e.preventDefault();speed(rate?0:1)}if(e.key=='Escape')closePanel()}
 let last=0,acc=0,clock=0
+const lots=[
+['Council hall',0,-66,0,0,0],
+['Cottages',-67,-33,0,0,0],
+['Granary',67,-33,18,6,30],
+['Windmill',-130,0,28,12,55],
+['Quarry',130,0,16,20,75],
+['Market',0,0,28,24,100],
+['Workshop',0,-121,40,38,145],
+['Apartments',-75,-85,52,64,195],
+['Academy',75,-85,72,92,240]]
+const crops=['Wheat','Rye','Millet','Rice','Maize']
+function townStart(n){
+return {built:2,work:0,timber:5,stone:3,grain:round(n.p*.5),harvest:0,demand:0,phase:0,exported:0,imported:0}
+}
+function housing(e,a){return (e.built>=8?540:180)+a*140}
+function develop(n){
+let e=n.city??=townStart(n),b=n.t.b,a=age(n),war=!!by(n.war)
+let hands=min(5,n.p/42)*(war?.54:1)
+let wood=[1.5,.92,.52,1.35,2.4][b]+(n.goods.includes(4)?.45:0)
+e.timber=min(260,e.timber+wood*hands)
+e.stone=min(320,e.stone+hands*(n.t.h>=5?1.7:.8)*(e.built>=5?1.65:1))
+let project=lots[e.built]
+if(project&&n.p>=project[5]){
+let [name,,,logs,stone]=project
+let progress=min(1-e.work,(.1+hands*.045)*(e.built>=7?1.5:1),e.timber/logs,e.stone/stone)
+e.timber=max(0,e.timber-progress*logs);e.stone=max(0,e.stone-progress*stone)
+e.work+=progress
+if(e.work>.99999){
+e.work=0;e.built++;note(n.name+' completed '+name)
+}}
+let climateFactor=max(.08,min(1.34,1+n.weather*.15))
+let fields=(n.t.fresh?1.25:1)*[1.12,.86,.77,1,1.04][b]*(e.built>=4?1.15:1)
+e.demand=Math.ceil(n.p*.28)
+e.harvest=round((min(n.p,210+a*145)*.25+4)*fields*climateFactor)
+let capacity=round(n.p*(e.built>=3?1.5:.55)+35)
+e.grain=min(capacity,round(e.grain*(e.built>=3?.985:.91))+e.harvest)
+let eaten=min(e.grain,e.demand);e.grain-=eaten
+e.phase=(e.phase+1)%4
+if(e.built>=9)n.tech+=.23
+return (eaten/max(1,e.demand)-1)*3+(e.grain>e.demand?.25:0)-max(0,n.p/housing(e,a)-1)*.55
+}
+function shipGrain(n,f){
+let e=n.city,g=f.city
+if(!e||!g||e.built<6||g.grain>=g.demand||e.grain<=e.demand)return
+let units=min(g.demand-g.grain,e.grain-e.demand,5+age(n)*4)
+e.grain-=units;e.exported+=units;g.grain+=units;g.imported+=units
+}
+function townReport(n){
+let e=n.city
+if(!e)return '<small>Production begins next year.</small>'
+let site=lots[e.built],crop=crops[n.t.b]
+return `<h3>Settlement · ${e.built} districts</h3>
+${lots.slice(0,e.built).map(x=>x[0]).join(' · ')}
+<p>Housing · ${housing(e,age(n))} places<br>${crop} · ${e.harvest} harvested / ${e.demand} needed<br>Grain reserve · ${e.grain}<br>Traded grain · ${e.imported} in / ${e.exported} out<br>Timber · ${floor(e.timber)} &nbsp; Stone · ${floor(e.stone)}</p>
+${site?`<b>Next · ${site[0]}</b><br><progress style="width:100%;accent-color:#85d95b" value="${e.work}" max="1"></progress><small>${floor(e.work*100)}% built · ${site[5]} people required<br>Remaining · ${Math.ceil(site[3]*(1-e.work))} timber and ${Math.ceil(site[4]*(1-e.work))} stone</small>`:'All districts built'}`
+}
+function farm(n,e,x,y,d){
+let flood=n.sky=='Flood',color=flood?'#3dc7e7':n.t.b==3?'#89ae88':'#b36e39'
+box(x,y,55,10,color)
+if(z<.48)return
+let phase=(e.phase+acc)%4
+for(let u=-3;u<=3;u++)for(let v=-2;v<=2;v++){
+let l=x+(u-v)*9,b=y-26+(u+v)*4.5
+let cut=phase>=3&&(phase-3)*7>u+3
+let h=cut?2:round(3+min(1,phase/2)*13)
+box(l,b-h,3.7,h,phase<2?'#94cd31':'#e7a42b')
+if(!cut&&phase>=1.6)box(l+sin(clock*2+u)*1.5,b-h-3,4,5,phase<2?'#ddeb6b':'#ffda55')
+}
+if(n.t.fresh)for(let k=-2;k<=2;k++)box(x+24*d+k*9,y-13-k*4.5*d,6,3,'#46cde8')
+let l=x+d*(phase>=3?(phase-3)*53-26:17*sin(clock*.6)),b=y-4+sin(clock)*6
+q.save();q.translate(l,b);q.scale(.66,.66);citizen(n,0,0,3,'#6e9af4')
+box(0,-48,24,5,'#ffd774');box(0,-55,13,8,'#e9a638')
+let lift=sin(clock*5)*8
+box(19,-22+lift,3,22,'#94552b');box(22,-5+lift,7,4,'#c4cdda');q.restore()
+}
+function scaffold(x,y,w,e){
+let h=8+e.work*43
+box(x,y-h,w,h,'#c78a53')
+for(let d of [-1,1]){
+box(x+d*w,y-62,3,62,'#8b5839')
+for(let k=0;k<4;k++)box(x+d*w/2,y-15*k, w*.52,3,'#e4ae65')}
+let lift=(1+sin(clock*2))*22
+box(x+w+5,y-62,1,59-lift,'#514236')
+box(x+w+5,y-lift,9,8,'#b7854c')
+box(x+w,y-65,13,4,'#ffd05e')
+}
+function blades(x,y){
+q.save();q.translate(x,y);q.rotate(clock*1.3)
+for(let i=0;i<4;i++){
+q.rotate(Math.PI/2);q.fillStyle='#815338';q.fillRect(-2,-34,4,35)
+q.fillStyle='#fff1c9';q.fillRect(0,-33,9,23)
+q.fillStyle='#d29a6c';q.fillRect(0,-24,9,2)
+}
+q.restore();box(x,y+3,6,5,'#805333')}
+function plaza(n,e,x,y,a){
+let r=e.built>=7?104:85
+for(let d of [-1,1]){
+box(x+d*78,y+106,61,18,'#8a6035')
+box(x+d*78,y+102,61,5,'#a3c75a')
+box(x+d*79,y+50,85,28,'#a97944')
+box(x+d*79,y+48,85,6,n.t.b==1?'#e1f6fc':'#99bd51')
+box(x+d*131,y+15,38,24,'#a8794a')
+box(x+d*131,y+11,38,6,'#96bb5c')
+}
+box(x,y+12,r*1.76,12,'#bf985e')
+box(x,y+11,r*1.72,5,n.t.b==1?'#e1f6fc':'#9bbd5b')
+for(let i=-4;i<=4;i++)box(x+i*15,y-31+abs(i)*7.5,16,4,a>=2?'#b9bbbd':'#e4b572')
+for(let d of [-1,1])for(let i=-6;i<=6;i++){
+if(i<0&&abs(i)>e.built)continue
+let stone=a>=2
+box(x+d*i*17,y+8+i*8.5,18,4,stone?(i%2?'#a7acb3':'#c1c3c2'):'#efc37e')}
+for(let d of [-1,1])for(let i=1;i<=4;i++)box(x+d*(102-14*i),y+59+i*7,15,4,a>=2?'#cbcace':'#efc37e')
+if(z>.48){
+for(let i=0;i<min(6,Math.ceil(e.timber/30));i++)box(x+44+i%3*11,y+20-floor(i/3)*7,8,8,'#bf7e40')
+if(e.built>=6){
+let m=sin(clock*.65),l=x+m*91,b=y+6+m*45
+box(l,b-9,13,9,'#73432e');box(l,b-16,10,8,'#ffbf42')
+for(let d of [-1,1])box(l+d*8,b-5,4,6,'#3b2c3a')
+}}
+}
+
 function town(n){
 let {x,t:y}=n.t,a=age(n),c=flags[n.id%6],enemy=by(n.war)||by(n.ally)
 if(enemy){q.strokeStyle=by(n.war)?'#ff5555':'#fffeaa';q.setLineDash([10,12]);q.lineDashOffset=-clock*12;q.lineWidth=4;q.beginPath();q.moveTo(x,y);q.lineTo(enemy.t.x,enemy.t.t);q.stroke();q.setLineDash([])}
 let b=n.t.b,wall=['#fff0cf','#bf8965','#ffd38c','#ffe3db','#bf8447'][b],roof=['#dd5534','#dffaff','#ed974a','#bf4284','#329c75'][b]
-for(let j=0;j<min(6,2+floor(n.p/100));j++){
-let l=x+[0,-74,73,-110,110,0][j],base=y+[-43,-23,-24,7,8,6][j],w=j?24:34,h=(j?28:46)+a*(j?5:9),top=base-h
+if(z<.32){box(x,y-28,46,34,wall);box(x,y-40,51,14,roof);box(x,y-63,22,25,c);return}
+let e=n.city||townStart(n)
+plaza(n,e,x,y,a)
+for(let j of [6,7,8,0,1,2,3,4,5]){
+if(j>=e.built&&!(j===e.built&&e.work>0))continue
+let l=x+lots[j][1],base=y+lots[j][2],w=j?24:34,h=(j?28:46)+a*(j?5:9),top=base-h
+if(j===e.built){scaffold(l,base,w,e);continue}
+if(j===6){
+box(l,base-31,25,32,wall);box(l,base-36,28,7,roof)
+box(l-11,base-59,7,29,'#865342')
+for(let k=0;k<3;k++){let f=(clock*.42+k/3)%1;q.globalAlpha=1-f;box(l-11+f*18,base-66-f*37,4+f*5,6,'#ffffff')}q.globalAlpha=1
+continue}
+if(j===8){
+box(l,base-32,26,34,wall)
+for(let k=0;k<4;k++)box(l,base-37-k*7,28-k*5,8,a>=4?'#71dbef':'#528dd0')
+box(l,base-71,4,12,'#ffda37');continue}
+if(j===4){
+for(let i=0;i<4;i++)box(l,base-i*6,29-i*5,7,i%2?'#8994a5':'#b6c3cf')
+box(l,base-21,8,7,'#404055')
+for(let d of [-1,1])box(l+12*d,base-36,4,25,'#79472c')
+box(l,base-38,19,4,'#ae7642')
+continue}
+if(j===5){
+for(let d of [-1,1])box(l+18*d,base-27,3,27,'#754226')
+box(l,base-7,24,8,'#ac693b')
+for(let k=-2;k<=2;k++)box(l+k*10,base-26,12,5,k%2?c:'#fff2d2')
+continue}
+if(j===3){box(l,base-41,22,40,'#fff1ce');box(l,base-53,26,12,roof);box(l,base-63,15,12,roof);blades(l-9,base-42);continue}
+if(j===2){box(l,base-26,26,25,'#bc7233');box(l,base-31,29,8,'#e5b85e');box(l,base-39,22,9,roof)
+for(let k=0;k<min(5,Math.ceil(e.grain/22));k++)box(l+16-k*7,base+5,6,9,'#ffcc4e')
+continue}
 box(l,base-6,w+4,10,'#987561')
 box(l,top,w,h-4,a>=4?'#84b7d5':wall)
 box(l-10,base-18,7,14,'#684535')
@@ -448,12 +599,13 @@ let peak=top-8-tiers*7
 if(b==2||n.style==2)for(let d of [-1,1])box(l+d*w*.7,peak-6,6,9,wall)
 if(!j){box(l,peak-24,2,29,'#604433');box(l+9,peak-22,10,10,c)}
 if(a>3)box(l-10,peak-14,4,21,'#93ffff')}
+for(let d of [-1,1])farm(n,e,x+d*78,y+99,d)
 if(n.sky=='Flood')poly('#20aaff88',x-169,y+25,x,y-48,x+169,y+25,x,y+105)
-let count=min(10,Math.ceil(n.p/8))
+let count=min(5,Math.ceil(n.p/18))
 for(let j=0;j<count;j++){
-let l=x+(j%5-2)*49+sin(clock*.7+j*3)*7,b=y+43+floor(j/5)*50+cos(clock+j*3)*9
+let l=x+(j-2)*42+sin(clock*.7+j*3)*15,b=y+68-abs(l-x)*.46+cos(clock+j*3)*5
 if(z<.52){box(l,b-18,9,17,c);box(l,b-30,11,13,n.genes.includes(13)?'#884928':'#ffbc82');continue}
-citizen(n,l,b,j,c)}
+q.save();q.translate(l,b);q.scale(.74,.74);citizen(n,0,0,j,c);q.restore()}
 weatherArt(n,x,y)
 if(a>=5){let l=x+cos(clock)*114,b=y-108+sin(clock)*34;box(l,b,22,9,'#72ffff');box(l,b-10,13,11,c)}
 }
@@ -503,7 +655,7 @@ g.save();g.translate(X,Y);g.scale(z,z);q=g
 for(let j=0;j<1700;j++){g.fillStyle='rgba(176,251,255,'+(.22+.18*sin(now*.002+j))+')';g.fillRect((j*379%4201)-2100+sin(j+now*.0006)*10,(j*j*13%2609)-1300,9+j%25,3)}
 let sx=max(0,floor(2700-X/z)),sy=max(0,floor(1500-Y/z)),sw=min(5400-sx,Math.ceil(W/z)+2),sh=min(3000-sy,Math.ceil(H/z)+2)
 if(sw>0&&sh>0)g.drawImage(scene,sx,sy,sw,sh,sx-2700,sy-1500,sw,sh)
-drawWater();S.ns.filter(n=>abs(X+n.t.x*z-W/2)<W/2+200*z&&abs(Y+n.t.t*z-H/2)<H/2+220*z).sort((a,b)=>a.t.t-b.t.t).forEach(town)
+drawWater();S.ns.filter(n=>abs(X+n.t.x*z-W/2)<W/2+200*z&&abs(Y+n.t.t*z-H/2)<H/2+265*z).sort((a,b)=>a.t.t-b.t.t).forEach(town)
 if(mouse&&!drag){let x=(mouse[0]-X)/z,y=(mouse[1]-Y)/z,t=nearest(x,y)
 if(tool==1&&t){poly('#fff8',t.x-22,t.t-10,t.x,t.t-21,t.x+22,t.t-10,t.x,t.t+1)}
 if(tool>=9){let p=mapPoint(x,y);g.strokeStyle='#fff';g.lineWidth=2/z;g.beginPath();g.ellipse(p.x,p.t-10,28*brush,14*brush,0,0,7);g.stroke()}
@@ -517,7 +669,7 @@ g.globalAlpha=1}
 for(let n of S.dead||[]){
 let t={...n.t};project(t);if(z>.34){box(t.x,t.t-9,17,10,'#998f84');box(t.x-5,t.t-28,6,20,'#acaba1')}}
 g.restore()
-for(let n of S.ns){let x=X+n.t.x*z,y=Y+(n.t.t-181)*z;g.font='bold 13px sans-serif';let w=g.measureText(n.name).width+28;g.fillStyle='#10243e';g.beginPath();g.roundRect(x-w/2,y-14,w,26,9);g.fill();g.fillStyle=flags[n.id%6];g.fillRect(x-w/2+7,y-5,8,8);g.fillStyle='white';g.fillText(n.name,x-w/2+20,y+4)
+for(let n of S.ns){let x=X+n.t.x*z,y=Y+(n.t.t-227)*z;g.font='bold 13px sans-serif';let w=g.measureText(n.name).width+28;g.fillStyle='#10243e';g.beginPath();g.roundRect(x-w/2,y-14,w,26,9);g.fill();g.fillStyle=flags[n.id%6];g.fillRect(x-w/2+7,y-5,8,8);g.fillStyle='white';g.fillText(n.name,x-w/2+20,y+4)
 if(z>.54&&n.sky&&n.sky!='Clear'){g.textAlign='center';g.fillStyle='#162941';g.fillRect(x-40,y-33,80,19);g.fillStyle='#fff';g.fillText(n.sky+(n.power?' ×'+n.power:''),x,y-19);g.textAlign='start'}}
 $('#stats').textContent=S.ns.reduce((a,n)=>a+n.p,0).toLocaleString()+' people · '+S.ns.length+' nation'+(S.ns.length==1?'':'s')
 $('#year').innerHTML='Year '+S.year+'<small>'+(rate?'Running':'Paused')+'</small>'
@@ -725,6 +877,11 @@ let {state,frames,events}=payload.data
 let event=e=>list(e,2)&&int(e[0])&&label(e[1])
 check(list(frames,101)&&list(events,10000)&&events.every(event)&&list(state.log,3000)&&state.log.every(event)&&list(state.dead,50000))
 function nation(n){
+if(n.city){
+let e=n.city
+check(int(e.built,9)&&e.built>=2&&Number.isFinite(e.work)&&e.work>=0&&e.work<=1&&int(e.phase,3))
+for(let k of ['timber','stone','grain','harvest','demand','exported','imported'])check(Number.isFinite(e[k])&&e[k]>=0)
+}
 check(int(n.id)&&label(n.name)&&label(n.lang)&&label(n.sky)&&(!n.cause||label(n.cause)))
 for(let key of ['born','peak','p','style','end'])check(int(n[key]))
 for(let key of ['tech','food','mood','weather'])check(Number.isFinite(n[key]))
