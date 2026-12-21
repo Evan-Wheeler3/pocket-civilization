@@ -289,6 +289,117 @@ else{box(x,l-34,p,24,b==3?'#f983ac':b==4?'#15945a':'#48b928');box(x-3,l-45,p*.72
 }
 }
 const ages=['Stone','Agrarian','Iron','Industrial','Digital','Orbital','Stellar','Quantum'],traits=['Milk digestion','Cold tolerance','Heat acclimation','Long-distance endurance','Humidity tolerance','Diving reflex','High-altitude adaptation','Starch digestion','Dense curls','Freckling','Light irises','Compact build','Long limbs','Deep pigmentation','Thick hair','Broad feet'],flags=['#ffcd48','#ff727b','#70efff','#c9a1ff','#90ff92','#ff98ce']
+// Discovery IDs are stable across saves. Each row is a node in a dependency graph.
+const disciplines=['Food','Health','Industry','Travel','Science','Energy']
+const discoveries=[
+['Seed selection',0,15,[],'Harvests grow by 10%.'],
+['Herbal medicine',1,18,[],'Life expectancy increases by 3 years.'],
+['Masonry',2,20,[],'Builders need 20% less stone.'],
+['Cartography',3,19,[],'Scouts can settle 220 units farther away.'],
+['Counting',4,17,[],'Research output rises by 10%.'],
+['Charcoal',5,21,[],'Workshops can replace coal with timber.'],
+['Irrigation',0,42,[0,2],'Crops lose half as much yield to bad weather.'],
+['Sanitation',1,50,[1,2],'Life expectancy increases by 5 years.'],
+['Metallurgy',2,55,[2,5],'Digging gains 0.12 blocks per year.'],
+['Sailing',3,43,[3],'Trade range expands by 450 units.'],
+['Writing',4,45,[4],'Trade partners teach discoveries faster.'],
+['Water wheels',5,48,[2,4],'Work crews produce 20% more.'],
+['Crop rotation',0,69,[0,4],'Farms support 100 more residents.'],
+['Hospitals',1,95,[7,10],'Food shortages cause fewer deaths.'],
+['Steam engines',2,105,[8,5],'Mines and builders gain 35% more labor.'],
+['Railways',3,125,[14,3],'Grain shipments carry 20 extra units.'],
+['Astronomy',4,95,[3,10],'Explorers can settle 350 units farther away.'],
+['Electricity',5,135,[8,4],'Research gains 0.35 points per year.'],
+['Greenhouses',0,132,[6,17],'Harvests grow by 20%.'],
+['Genetics',1,175,[13,17],'Population adaptations become more frequent.'],
+['Robotics',2,240,[17,10],'Robotic crews double building progress.'],
+['Flight',3,210,[16,8],'Diplomatic range expands by 800 units.'],
+['Computing',4,190,[17,10],'Research output rises by 40%.'],
+['Fusion',5,320,[17,22],'Automated mining gains 0.22 blocks per year.'],
+['Vertical farming',0,280,[18,20],'Farms support 450 more residents.'],
+['Regeneration',1,380,[19,22],'Life expectancy increases by 20 years.'],
+['Artificial intelligence',4,360,[20,22],'Research gains 1 point per year.'],
+['Rocketry',3,310,[21,22],'Orbital flight extends settlement range by 1,200.'],
+['Quantum networks',4,550,[26,23],'Trade partners contribute twice as much knowledge.'],
+['Antigravity',3,600,[23,27],'Sky traffic and long-range food shipments.']]
+const needs={
+6:['Fresh water',n=>n.t.fresh||n.mine?.stock[6]],
+8:['Copper or iron',n=>n.mine?.stock[1]||n.mine?.stock[2]||n.mine?.tools],
+11:['Fresh water',n=>n.t.fresh||n.mine?.stock[6]],
+13:['A market',n=>n.city?.built>=6],
+14:['A workshop',n=>n.city?.built>=7],
+17:['Copper',n=>n.mine?.stock[1]],
+19:['An academy',n=>n.city?.built>=9],
+23:['An academy',n=>n.city?.built>=9],
+27:['A workshop',n=>n.city?.built>=7]}
+function knows(n,i){return !!(n?.lab?.mask&(1<<i))}
+function exchangeRange(n){return 900+age(n)*500+450*knows(n,9)+800*knows(n,21)}
+function laboratory(parent){
+let mask=parent?.lab?.mask||0
+return {mask,focus:-1,target:-1,progress:0,output:0,log:discoveries.flatMap((_,i)=>mask&(1<<i)?[[i,S.year,parent.id,1]]:[])}}
+function requirements(n,i){
+let missing=discoveries[i][3].filter(j=>!knows(n,j)).map(j=>discoveries[j][0])
+if(needs[i]&&!needs[i][1](n)&&!knows(by(n.ally),i))missing.push(needs[i][0])
+return missing}
+function research(n){
+let lab=n.lab??=laboratory(),partner=by(n.ally)
+if(lab.log.length===discoveries.length){if(lab.output)lab.output=0;return}
+if(lab.target<0||requirements(n,lab.target).length){
+let best=-1,high=-1
+for(let i=0;i<discoveries.length;i++){
+if(knows(n,i)||requirements(n,i).length)continue
+let [,field,cost]=discoveries[i]
+let preference=[0,1,2,4,5][n.t.b]
+let score=1+rollSeed(n,i+400)%100/55+120/cost
+if(n.food<38&&field===0)score+=6
+if(field===preference)score+=4
+if(field===3&&n.t.h<=2)score+=5
+if(n.t.h>=6&&field===2)score+=5
+if(knows(partner,i))score+=4
+if(n.gov?.policy===3&&field===4)score+=3
+if(field===lab.focus)score+=20
+if(score>high){high=score;best=i}}
+if(lab.target!==best){lab.target=best;lab.progress=0}}
+let i=lab.target
+if(i<0){lab.output=0;return}
+let learned=knows(partner,i)
+let local=(.55+n.food/200+min(1,n.p/800)+(n.city?.built>=9?.6:0)+(n.gov?.policy===3?.3:0)+.35*knows(n,17)+1*knows(n,26))*(1+.1*knows(n,4)+.4*knows(n,22))
+lab.output=local+(learned?(knows(n,10)?1.6:.85)*(knows(n,28)?2:1):0)
+lab.progress+=lab.output
+if(lab.progress>=discoveries[i][2]){
+lab.mask|=1<<i
+lab.log.push([i,S.year,learned?partner.id:-1,learned?2:0])
+lab.progress=0;lab.target=-1
+note(n.name+(learned?' learned ':' discovered ')+discoveries[i][0]+(learned?' from '+partner.name:''))}}
+let shelf=-1
+function openResearch(id){
+active=id;shelf=-1;speed(0);show('Research')}
+function setFocus(f){
+let n=by(active)
+if(!n||busy)return
+let lab=n.lab??=laboratory()
+lab.focus=f
+note(n.name+' · '+(disciplines[f]||'Automatic')+' research priority')
+saveFrame();persist();show('Research')}
+function researchPanel(n){
+if(!n)return 'No records.'
+let lab=n.lab||laboratory(),i=lab.target,live=n.died==null
+let names=new Map(records().map(m=>[m.id,m.name]))
+let group=live?`<h3>Next priority</h3>
+<select aria-label="Research priority" onchange="setFocus(+this.value)">${['Automatic',...disciplines].map((v,j)=>`<option value="${j-1}" ${j-1===lab.focus?'selected':''}>${v}</option>`).join('')}</select>
+<small>Current work finishes first. Researchers pursue another field when prerequisites are missing.</small>`:''
+let next=i>=0?`<h3>${discoveries[i][0]}</h3>
+<progress style="width:100%;accent-color:#ffcc44" value="${lab.progress}" max="${discoveries[i][2]}"></progress>
+<small>${floor(lab.progress)} of ${discoveries[i][2]} · ${lab.output.toFixed(1)} per year${knows(by(n.ally),i)?' · Joint research':''}</small>`:lab.log.length===discoveries.length?'All discoveries complete':'Awaiting next project'
+let rows=shelf===-1?lab.log.slice().reverse().map(([id,y,from,method])=>`<div class="life"><b>${discoveries[id][0]}</b><small>Year ${y} · ${method===0?'Local discovery':(method===1?'Inherited from ':'Learned from ')+(names.get(from)||'another settlement')}</small>${discoveries[id][4]}</div>`).join('')||'<p>No discoveries recorded yet.</p>':
+discoveries.map(([name,f,cost,parents,effect],id)=>{
+if(f!==shelf)return ''
+let missing=requirements(n,id)
+return `<div class="life"><b>${name}</b> · ${knows(n,id)?'✓ Known':i===id?'In progress':missing.length?'Locked':cost+' points'}<small>${missing.length&&!knows(n,id)?'Needs '+missing.join(', '):parents.map(k=>discoveries[k][0]).join(' + ')}</small>${effect}</div>`}).join('')
+return `<b>${n.name} · ${lab.log.length} / ${discoveries.length}</b><br>
+${live?next:''}${group}<h3>Discovery records</h3>
+${['History',...disciplines].map((name,j)=>`<button class="${shelf===j-1?'on':''}" onclick="shelf=${j-1};show('Research')">${name}</button>`).join('')}${rows}`}
+
 function age(n){return min(7,floor(Math.sqrt(n.tech/55)))}
 function rng(){return (S.r=Math.imul(S.r,1664525)+1013904223>>>0)/4294967296}
 function pick(a){return a[floor(rng()*a.length)]}
@@ -298,7 +409,7 @@ function found(t,parent){
 let id=S.count++,name=pick(['Ara','Ves','Sol','Koa','Zin','Oro','Ael','Tir','Ny','Fer','Uma','Ish'])+pick(['lia','ra','en','os','ari','ka','una','is','on'])
 if(records().some(n=>n.name==name))name+=' '+id
 let n={id,name,t:townTile(t),p:parent?60:35,tech:parent?parent.tech*.88:0,food:75,genes:parent?[...parent.genes]:[],lang:(parent?parent.lang.slice(0,2):pick(['Lu','Ro','Ki','Va','Se']))+pick(['mai','to','nak','shu','rè','vaa'])+pick(['i','a','u']),mood:rng(),weather:0,end:0,born:S.year,ally:null,war:null}
-n.parent=parent?.id??null
+n.parent=parent?.id??null;n.lab=laboratory(parent)
 if(parent&&rng()<.76)n.lang=parent.lang
 census(n);establish(n);n.city=townStart(n);n.peak=n.p;n.goods=[];n.contacts=[];n.changes=[];n.style=floor(rng()*4);n.milestones=[[S.year,age(n)]]
 if(!parent)adapt(n,'Founders')
@@ -515,19 +626,20 @@ let b=n.t.b,a=age(n),has=k=>+n.genes.includes(k)
 climate(n)
 let cap=(240+(n.t.fresh?95:0)+120*a+has(b)*160+has(5)*(n.t.h<=2?70:0)+has(6)*(n.t.h>=6?90:0)+has(7)*35+n.goods.includes(0)*65)*[1.35,.74,.62,1.1,1.22][b]
 n.food=max(0,min(100,n.food+develop(n)+(n.t.fresh?.34:0)+2.5-2.6*n.p/cap+n.weather+(rng()-.51)*6))
-n.p=max(0,n.p+round(n.p*(n.food<12?-.08:n.food<33?-.012:.021+has(0)*.006)+rng()*2-1))
-n.tech+=(.48+n.food/160+.15*a+n.goods.length*.06)*[1,1.25,1.38,1.1,.97][b]
+n.p=max(0,n.p+round(n.p*(n.food<12?(knows(n,13)?-.05:-.08):n.food<33?-.012:.021+has(0)*.006)+rng()*2-1))
+research(n)
+n.tech+=(.45+n.food/180+.12*a+n.goods.length*.06+min(.6,n.lab.log.length*.03))
 if(age(n)>a)note(n.name+' entered the '+ages[a+1]+' Age')
 n.peak=max(n.peak,n.p);govern(n)
 if(age(n)>a)n.milestones.push([S.year,age(n)])
-if((S.year-n.born)%40==0&&rng()<.38)adapt(n,biomes[b]+' · '+n.sky)
+if((S.year-n.born)%40==0&&rng()<(knows(n,19)?.62:.38))adapt(n,biomes[b]+' · '+n.sky)
 if(n.parent!=null&&S.year-n.born==160&&records().find(m=>m.id==n.parent)?.lang==n.lang){n.lang=n.lang.slice(0,3)+pick(['ari','ven','oa','atu'])+pick(['la','ti','ka','ne']);note(n.name+' developed the '+n.lang+' language')}
 let enemy=by(n.war),friend=by(n.ally)
 if(enemy){if(!frontOf(n.id))mobilize(n,enemy)}
 else if(friend){exchange(n,friend);shipGrain(n,friend);n.tech+=.36;n.food=min(100,n.food+1);if(!(n.pact>S.year)&&rng()<.009){friend.ally=n.ally=null;note(n.name+" ended trade with "+friend.name)}}
-else if(rng()<.025){let other=S.ns.filter(m=>m!=n&&dist(m.t,n.t)<900+a*500&&!by(m.war)&&!by(m.ally)).sort((l,r)=>dist(n.t,l.t)-dist(n.t,r.t))[0];if(other){let war=!(n.truce>S.year||other.truce>S.year)&&rng()<n.mood*.48+(n.gov?.form===4 ? .28 : 0)+(n.food<30?.35:0)-(n.gov?.form===5 ? .15 : 0),key=war?'war':'ally';n[key]=other.id;other[key]=n.id;if(war)mobilize(n,other);note(n.name+(war?' attacked ':' began trading with ')+other.name)}}
+else if(rng()<.025){let other=S.ns.filter(m=>m!=n&&dist(m.t,n.t)<exchangeRange(n)&&!by(m.war)&&!by(m.ally)).sort((l,r)=>dist(n.t,l.t)-dist(n.t,r.t))[0];if(other){let war=!(n.truce>S.year||other.truce>S.year)&&rng()<n.mood*.48+(n.gov?.form===4 ? .28 : 0)+(n.food<30?.35:0)-(n.gov?.form===5 ? .15 : 0),key=war?'war':'ally';n[key]=other.id;other[key]=n.id;if(war)mobilize(n,other);note(n.name+(war?' attacked ':' began trading with ')+other.name)}}
 if(n.p>185&&S.ns.length<40&&rng()<.017){
-for(let k=0;k<40;k++){let t=pick(tiles);if(!t.water&&!t.lava&&t.h>1&&dist(t,n.t)<640+a*200+has(3)*290&&S.ns.every(m=>dist(m.t,t)>255)){n.p-=60;found(t,n);break}}}
+for(let k=0;k<40;k++){let t=pick(tiles);if(!t.water&&!t.lava&&t.h>1&&dist(t,n.t)<640+a*200+has(3)*290+220*knows(n,3)+350*knows(n,16)+1200*knows(n,27)&&S.ns.every(m=>dist(m.t,t)>255)){n.p-=60;found(t,n);break}}}
 }
 campaigns();clean()
 if(focusCitizen&&!quiet){
@@ -537,7 +649,7 @@ if(!n||n.roll.first>focusCitizen.id){flash('Resident left the census · Check Fo
 saveFrame()}
 function clean(){endFallenWars();S.ns=S.ns.filter(n=>{census(n);succession(n);if(!n.p){n.died=S.year;n.cause=n.loss?n.loss:n.force?n.sky:by(n.war)?'War with '+by(n.war).name:n.food<33?'Famine':'Population collapse';(S.dead??=[]).push(structuredClone(n));note(n.name+' fell · '+n.cause)};return n.p>0});if(!S.ns.length)speed(0)}
 function saveFrame(){hist.push({...structuredClone({...S,ns:S.ns.map(snapshotNation),edits:undefined,dead:null,log:null}),edits:S.edits?.slice(),dead:[...(S.dead||[])],log:S.log.slice()});if(hist.length>501)hist.shift()}
-function speed(v){if(v&&busy)return;if(v&&['Worlds','Life story','Residents','Following'].includes(view))closePanel();rate=v;$('#play').textContent=v?'❚❚':'▶︎';$('#play').title=v?'Pause':'Play';[...$('#time').children].forEach((b,i)=>b.className=i>2&&v==[1,5,25][i-3]?'on':'')}
+function speed(v){if(v&&busy)return;if(v&&['Worlds','Life story','Residents','Following','Research'].includes(view))closePanel();rate=v;$('#play').textContent=v?'❚❚':'▶︎';$('#play').title=v?'Pause':'Play';[...$('#time').children].forEach((b,i)=>b.className=i>2&&v==[1,5,25][i-3]?'on':'')}
 let earthButton=document.createElement('button')
 earthButton.append(pixel('....w..../...www.../..wsssw../..ssdss../.ssddds../.ddldddg./ggllggggg/ooooooooo/ddddddddd'),'Land')
 earthButton.onclick=shapeMenu;$('footer').append(earthButton)
@@ -639,7 +751,7 @@ note(n.name+' · '+reason+' · '+constitutions[next]);election(n,4)}}
 function mediate(id){
 let n=by(active),m=by(id)
 if(!n||!m||busy||n===m||by(n.war)||by(m.war)||by(n.ally)||by(m.ally))return
-if(dist(n.t,m.t)>=900+min(age(n),age(m))*500)return
+if(dist(n.t,m.t)>=min(exchangeRange(n),exchangeRange(m)))return
 n.ally=m.id;m.ally=n.id;n.pact=m.pact=S.year+20
 note(n.name+' and '+m.name+' signed a 20-year trade treaty')
 saveFrame();show('Government');persist()}
@@ -661,7 +773,7 @@ if(!n)return 'The nation has fallen.'
 let p=n.gov
 if(!p)return 'The first council meets next year.'
 let enemy=by(n.war),ally=by(n.ally),term=terms[p.form]
-let neighbors=S.ns.filter(m=>m!==n&&!by(m.ally)&&!by(m.war)&&dist(m.t,n.t)<900+min(age(n),age(m))*500).sort((l,r)=>dist(l.t,n.t)-dist(r.t,n.t)).slice(0,4)
+let neighbors=S.ns.filter(m=>m!==n&&!by(m.ally)&&!by(m.war)&&dist(m.t,n.t)<min(exchangeRange(n),exchangeRange(m))).sort((l,r)=>dist(l.t,n.t)-dist(r.t,n.t)).slice(0,4)
 let foreign=enemy?`At war with ${enemy.name}<br><button onclick="ceasefire()">Make peace</button>`:ally?`Trading with ${ally.name}<br>${n.pact>S.year?'Treaty until '+n.pact:'Open agreement'}<br><button onclick="relief()">Send ${min(50,n.city?.grain||0)} grain</button>`:
 'Independent'+(neighbors.length?'<p>Broker a 20-year trade treaty</p>'+neighbors.map(m=>'<button onclick="mediate('+m.id+')">'+m.name+'</button>').join(''):'<small>No available partner in range.</small>')
 return `${flag(n)}<h3>${n.name}</h3>${constitutions[p.form]}<p>${offices[p.form]} · ${p.head>=0?personLink(n,p.head):'Vacant'}</p>
@@ -682,7 +794,7 @@ let upto=floor(total*(i+1)/10)
 if(upto>r.next)r.groups.push([r.next,S.year-52+i*4,0,0,age(n),n.t.b,0])
 r.next=upto}
 return}
-let old=r.first,cutoff=S.year-60-4*age(n)
+let old=r.first,cutoff=S.year-60-4*age(n)-3*knows(n,1)-5*knows(n,7)-20*knows(n,25)
 while(r.first<r.next){
 let j=groupIndex(r.groups,r.first)
 if(r.groups[j][1]>cutoff)break
@@ -851,7 +963,7 @@ ${townReport(n)}<h3>Ancestry</h3>Origin · ${rel?link(rel):n.parent===undefined?
 <h3>Population traits</h3>${n.genes.map(k=>traits[k]).join(' · ')||'No recorded traits'}
 ${n.changes.slice(-10).reverse().map(([y,t,r])=>'<small>'+y+' · '+t+' · '+r+'</small>').join('')}
 <h3>Culture & exchange</h3>${n.lang} · ${styles[n.style]}<br>Exports · ${goods[n.t.b]}<br>Imports · ${n.goods.map(i=>goods[i]).join(', ')||'None'}<br>Trade contacts · ${all.filter(m=>n.contacts.includes(m.id)).map(link).join('')||'None'}
-<h3>Technology</h3>${n.milestones.map(([y,a])=>y+' · '+ages[a]).join('<br>')}`
+<h3>Technology</h3><button onclick="openResearch(active)">Research · ${n.lab?.log.length||0} discoveries</button><br>${n.milestones.map(([y,a])=>y+' · '+ages[a]).join('<br>')}`
 }
 function timeline(){
 let all=records().sort((a,b)=>a.born-b.born),old=all.find(n=>n.died==null),langs=a=>new Set(a.map(n=>n.lang)).size
@@ -866,7 +978,7 @@ if(v=='Residents')body=n?peopleList(n):'This settlement fell.'
 if(v=='Life story')body=lifeStory(currentNation())
 if(v=='Following')body=favorites()
 if(v=='Worlds')body=worldsUI()
-if(v=='Guide')body='<p>Plant life in any biome. Meadows feed more people. Harsh deserts speed invention. Local traits improve survival.</p><p>Drag to pan, pinch or scroll to zoom. Weather changes naturally. Repeat Rain or Sun to intensify it up to 5×. Excess rain floods fields. Use Land to raise islands, cut channels and add springs. Nearby fresh water supports more people. Use Inspect or the flag to visit nations. Rain helps crops. Disasters can trigger mutations or extinction.</p><p>Space pauses. Rewind steps back 10 years through up to 500 years. Resuming creates a new future.</p><button onclick="show(\'Confirm\')">New world</button>'
+if(v=='Guide')body='<p>Plant life in any biome. Meadows feed more people. Desert settlements favor engineering. Open Research to set priorities. Local traits improve survival.</p><p>Drag to pan, pinch or scroll to zoom. Weather changes naturally. Repeat Rain or Sun to intensify it up to 5×. Excess rain floods fields. Use Land to raise islands, cut channels and add springs. Nearby fresh water supports more people. Use Inspect or the flag to visit nations. Rain helps crops. Disasters can trigger mutations or extinction.</p><p>Space pauses. Rewind steps back 10 years through up to 500 years. Resuming creates a new future.</p><button onclick="show(\'Confirm\')">New world</button>'
 if(v=='Confirm')body='Save this world and start another?<br><button onclick="newWorld()">Create new world</button><button onclick="closePanel()">Cancel</button>'
 if(v=='Timeline')body=timeline()
 if(v=='Species report')body=report(records().find(m=>m.id==active))
@@ -875,7 +987,8 @@ if(v=='History')body='<button onclick="show(\'Timeline\')">Lifespans</button> Re
 if(v=='Nations')body=S.ns.map(m=>'<button onclick="visit('+m.id+')">'+m.name+' · '+m.p+' people</button>').join('')||'No living nations.'
 if(v=='Production')body=n?'<button onclick="show(\'Visit\')">Back to town</button>'+townReport(n):'This town has fallen.'
 if(v=='Government')body=cabinet(n)
-if(v=='Visit')body=!n?'This nation has fallen.':`<b>${biomes[n.t.b]} · ${ages[age(n)]} Age</b><br>${n.sky||'Clear'} · ${n.force?'×'+n.power+' for '+(n.end-S.year)+' years':'Natural'} ${n.force?'<button onclick="natural()">Restore</button>':''}<p>${n.p} people · ${round(n.food)}% food<br>Language · ${n.lang}<br>Lineage · ${n.genes.map(k=>traits[k]).join(', ')||'Human'}<br>${by(n.war)?'At war with '+by(n.war).name:by(n.ally)?'Trading with '+by(n.ally).name:'Independent'}</p>${by(n.war)?'<button onclick="ceasefire()">Make peace</button><button onclick="watchWar(active)">Watch war</button>':''}<button onclick="visit(active)">Zoom to town</button><button class="on" onclick="people()">Residents</button><button onclick="show('Production')">Production</button><button onclick="enterMine(active)">Underground</button><button onclick="show('Government')">Government</button><button class="on" onclick="inspectRecord(active)">Species report</button><button onclick="speed(0);show('Timeline')">Timeline</button><small>Open Residents to talk to a citizen or follow a family.</small>`
+if(v=='Research')body=researchPanel(currentNation())
+if(v=='Visit')body=!n?'This nation has fallen.':`<b>${biomes[n.t.b]} · ${ages[age(n)]} Age</b><br>${n.sky||'Clear'} · ${n.force?'×'+n.power+' for '+(n.end-S.year)+' years':'Natural'} ${n.force?'<button onclick="natural()">Restore</button>':''}<p>${n.p} people · ${round(n.food)}% food<br>Language · ${n.lang}<br>Lineage · ${n.genes.map(k=>traits[k]).join(', ')||'Human'}<br>${by(n.war)?'At war with '+by(n.war).name:by(n.ally)?'Trading with '+by(n.ally).name:'Independent'}</p>${by(n.war)?'<button onclick="ceasefire()">Make peace</button><button onclick="watchWar(active)">Watch war</button>':''}<button onclick="visit(active)">Zoom to town</button><button class="on" onclick="people()">Residents</button><button onclick="show('Production')">Production</button><button onclick="enterMine(active)">Underground</button><button onclick="openResearch(active)">Research</button><button onclick="show('Government')">Government</button><button class="on" onclick="inspectRecord(active)">Species report</button><button onclick="speed(0);show('Timeline')">Timeline</button><small>Open Residents to talk to a citizen or follow a family.</small>`
 panel.innerHTML='<button style="float:right" onclick="closePanel()">✕</button><h2>'+(v=='Visit'&&n?n.name:v)+'</h2>'+body;if(v==='Landscape')landOptions()}
 function nearest(x,y){let d=Infinity,t;for(let m of tiles){let f=abs(x-m.x)+2*abs(y-m.t+10);if(f<d){d=f;t=m}}return d<32?t:null}
 function natural(){let n=by(active);if(!n)return;n.end=0;climate(n);saveFrame();show(view)}
@@ -983,11 +1096,11 @@ if(e.built<5)return
 let m=n.mine??=newMine(),s=m.stock
 if(s[6])n.food=min(100,n.food+.12)
 if(s[7]&&age(n)>=3)n.tech+=.1
-if(s[2]&&s[4]&&e.built>=7){s[2]--;s[4]--;m.tools+=10}
+if(s[2]&&(s[4]||knows(n,5)&&e.timber>=5)&&e.built>=7){s[2]--;if(s[4])s[4]--;else e.timber-=5;m.tools+=10}
 if(m.tools){m.tools--;n.tech+=.22}
 if(m.delay){m.delay--;return}
 if(m.dug.length>=cols*rows||e.timber<1)return
-m.work+=min(.92,.12+.045*hands+age(n)*.047+(m.tools?.15:0))
+m.work+=min(.92,.12+.045*hands+age(n)*.047+.12*knows(n,8)+.22*knows(n,23)+(m.tools?.15:0))
 if(m.work<1)return
 let k=nextRock(n,m)
 if(k<0)return
@@ -1086,24 +1199,24 @@ if($('#deposits').dataset.prev!==text){$('#deposits').innerHTML=text;$('#deposit
 
 function develop(n){
 let e=n.city??=townStart(n),b=n.t.b,a=age(n),war=!!by(n.war)
-let hands=min(5,n.p/42)*(war?.54:1)
+let hands=min(5,n.p/42)*(war?.54:1)*(1+.2*knows(n,11)+.35*knows(n,14))
 let wood=[1.5,.92,.52,1.35,2.4][b]+(n.goods.includes(4)?.45:0)
 e.timber=min(260,e.timber+wood*hands)
 e.stone=min(320,e.stone+hands*(n.t.h>=5?1.7:.8)*(e.built>=5?1.65:1))
 mining(n,e,hands)
 let project=lots[e.built]
 if(project&&n.p>=project[5]&&!(n.rebuild>S.year)){
-let [name,,,logs,stone]=project
-let progress=min(1-e.work,(.1+hands*.045)*(e.built>=7?1.5:1)*(n.gov?.policy===1&&n.gov.head>=0&&n.gov.funded?1.35:1),e.timber/logs,e.stone/stone)
+let [name,,,logs,stone]=project;if(knows(n,2))stone*=.8
+let progress=min(1-e.work,(.1+hands*.045)*(knows(n,20)?2:1)*(e.built>=7?1.5:1)*(n.gov?.policy===1&&n.gov.head>=0&&n.gov.funded?1.35:1),e.timber/logs,e.stone/stone)
 e.timber=max(0,e.timber-progress*logs);e.stone=max(0,e.stone-progress*stone)
 e.work+=progress
 if(e.work>.99999){
 e.work=0;e.built++;note(n.name+' completed '+name)
 }}
-let climateFactor=max(.08,min(1.34,1+n.weather*.15))
+let climateFactor=max(.08,min(1.34,1+n.weather*(knows(n,6)&&n.weather<0?.075:.15)))
 let fields=(n.t.fresh?1.25:1)*[1.12,.86,.77,1,1.04][b]*(e.built>=4?1.15:1)
 e.demand=Math.ceil(n.p*.28)
-e.harvest=round((min(n.p,210+a*145)*.25+4)*fields*climateFactor)
+e.harvest=round((min(n.p,210+a*145+100*knows(n,12)+450*knows(n,24))*.25+4)*fields*climateFactor*(1+.10*knows(n,0))*(1+.20*knows(n,18)))
 let capacity=round(n.p*(e.built>=3?1.5:.55)+35)
 e.grain=min(capacity,round(e.grain*(e.built>=3?.985:.91))+e.harvest)
 let eaten=min(e.grain,e.demand);e.grain-=eaten
@@ -1114,7 +1227,7 @@ return (eaten/max(1,e.demand)-1)*3+(e.grain>e.demand?.25:0)-max(0,n.p/housing(e,
 function shipGrain(n,f){
 let e=n.city,g=f.city
 if(!e||!g||e.built<6||g.grain>=g.demand||e.grain<=e.demand)return
-let units=min(g.demand-g.grain,e.grain-e.demand,5+age(n)*4)
+let units=min(g.demand-g.grain,e.grain-e.demand,5+age(n)*4+20*knows(n,15)+100*knows(n,29))
 e.grain-=units;e.exported+=units;g.grain+=units;g.imported+=units
 }
 function townReport(n){
@@ -1124,7 +1237,7 @@ let site=lots[e.built],crop=crops[n.t.b]
 return `<h3>Settlement · ${e.built} districts</h3>${n.rebuild>S.year?'Repairs until year '+n.rebuild+'<br>':''}
 ${lots.slice(0,e.built).map(x=>x[0]).join(' · ')}
 <p>Housing · ${housing(e,age(n))} places<br>${crop} · ${e.harvest} harvested / ${e.demand} needed<br>Grain reserve · ${e.grain}<br>Traded grain · ${e.imported} in / ${e.exported} out<br>Timber · ${floor(e.timber)} &nbsp; Stone · ${floor(e.stone)}</p>
-${site?`<b>Next · ${site[0]}</b><br><progress style="width:100%;accent-color:#85d95b" value="${e.work}" max="1"></progress><small>${floor(e.work*100)}% built · ${site[5]} people required<br>Remaining · ${Math.ceil(site[3]*(1-e.work))} timber and ${Math.ceil(site[4]*(1-e.work))} stone</small>`:'All districts built'}${mineSummary(n)}`
+${site?`<b>Next · ${site[0]}</b><br><progress style="width:100%;accent-color:#85d95b" value="${e.work}" max="1"></progress><small>${floor(e.work*100)}% built · ${site[5]} people required<br>Remaining · ${Math.ceil(site[3]*(1-e.work))} timber and ${Math.ceil(site[4]*(knows(n,2)?.8:1)*(1-e.work))} stone</small>`:'All districts built'}${mineSummary(n)}`
 }
 function farm(n,e,x,y,d){
 let flood=n.sky=='Flood',color=flood?'#3dc7e7':n.t.b==3?'#89ae88':'#b36e39'
@@ -1139,6 +1252,15 @@ box(l,b-h,3.7,h,phase<2?'#94cd31':'#e7a42b')
 if(!cut&&phase>=1.6)box(l+sin(clock*2+u)*1.5,b-h-3,4,5,phase<2?'#ddeb6b':'#ffda55')
 }
 if(n.t.fresh)for(let k=-2;k<=2;k++)box(x+24*d+k*9,y-13-k*4.5*d,6,3,'#46cde8')
+if(knows(n,18)&&d===1){
+let floors=knows(n,24)?3:1
+for(let level=0;level<floors;level++){
+let h=y-28-level*26
+for(let j of [-1,1])box(x+36*j,h-13,3,25,'#c6f4fa')
+if(level)box(x,h+2,40,8,'#7ece43')
+q.globalAlpha=.45;box(x,h-16,42,20,'#70f5ff');q.globalAlpha=1
+box(x,h-18,43,3,'#caffff')}
+return}
 let l=x+d*(phase>=3?(phase-3)*53-26:17*sin(clock*.6)),b=y-4+sin(clock)*6
 q.save();q.translate(l,b);q.scale(.66,.66);citizen(n,0,0,3,'#6e9af4')
 box(0,-48,24,5,'#ffd774');box(0,-55,13,8,'#e9a638')
@@ -1191,6 +1313,19 @@ for(let d of [-1,1])box(l+d*8,b-5,4,6,'#3b2c3a')
 }}
 }
 
+function rail(n,x,y){
+for(let j=-8;j<=8;j++){
+let l=x+13*j,b=y+6.5*j
+if(j%3===0)box(l,b+3,7,24,'#786d67')
+box(l,b+1,14,6,'#ae9880')
+box(l,b,10,3,'#745338')
+for(let d of [-1,1])box(l+d*3,b-3-d*2,6,3,'#a8bbce')}
+let progress=sin(clock*.62)*66
+for(let i=-1;i<=1;i++){
+let l=x+progress+i*25,b=y+(progress+i*25)*.5
+box(l,b-6,13,7,'#34415a');box(l,b-16,13,10,i===1?'#da422c':'#eb933c')
+if(i===1){box(l+6,b-23,4,8,'#364764');box(l-4,b-25,7,10,'#82e1ff')}
+else box(l,b-19,11,5,'#60452f')}}
 function town(n){
 let {x,t:y}=n.t,a=age(n),c=flags[n.id%6],enemy=by(n.war)||by(n.ally)
 if(enemy&&!by(n.war)){q.strokeStyle=by(n.war)?'#ff5555':'#fffeaa';q.setLineDash([10,12]);q.lineDashOffset=-clock*12;q.lineWidth=4;q.beginPath();q.moveTo(x,y);q.lineTo(enemy.t.x,enemy.t.t);q.stroke();q.setLineDash([])}
@@ -1204,13 +1339,18 @@ let l=x+lots[j][1],base=y+lots[j][2],w=j?24:34,h=(j?28:46)+a*(j?5:9),top=base-h
 if(j===e.built){scaffold(l,base,w,e);continue}
 if(j===6){
 box(l,base-31,25,32,wall);box(l,base-36,28,7,roof)
+if(knows(n,23)){
+for(let i=0;i<8;i++){let f=clock*2+i*Math.PI/4;box(l+cos(f)*18,base-65+sin(f)*8,5,7,'#50ecff')}
+box(l,base-70,8,15,'#fff9b7');continue}
 box(l-11,base-59,7,29,'#865342')
 for(let k=0;k<3;k++){let f=(clock*.42+k/3)%1;q.globalAlpha=1-f;box(l-11+f*18,base-66-f*37,4+f*5,6,'#ffffff')}q.globalAlpha=1
 continue}
 if(j===8){
 box(l,base-32,26,34,wall)
 for(let k=0;k<4;k++)box(l,base-37-k*7,28-k*5,8,a>=4?'#71dbef':'#528dd0')
-box(l,base-71,4,12,'#ffda37');continue}
+box(l,base-71,4,12,'#ffda37')
+if(knows(n,16))for(let j=0;j<5;j++)box(l+cos(clock*.4)*5*j,base-73-j*3,6,7,j===4?'#65efff':'#edf6ff')
+continue}
 if(j===4){
 for(let i=0;i<4;i++)box(l,base-i*6,29-i*5,7,i%2?'#8994a5':'#b6c3cf')
 box(l,base-21,8,7,'#404055')
@@ -1231,7 +1371,7 @@ box(l,top,w,h-4,a>=4?'#84b7d5':wall)
 box(l-10,base-18,7,14,'#684535')
 for(let k=0;k<h-18;k+=14){
 box(l,top+k,w+1,3,n.goods.includes(4)?'#78412e':c)
-for(let d of [-1,1])box(l+d*w*.57,top+k+1,5,8,n.goods.includes(2)||a>=4?'#70faff':'#ffcf59')}
+for(let d of [-1,1])box(l+d*w*.57,top+k+1,5,8,n.goods.includes(2)||knows(n,17)?'#70faff':'#ffcf59')}
 let tiers=[3,4,1,5][n.style]+(b==1?1:0)
 for(let k=0;k<tiers;k++)box(l,top-8-k*7,(w+6)*(1-k/(tiers+.5)),9,k%2?c:roof)
 let peak=top-8-tiers*7
@@ -1263,8 +1403,9 @@ if(n.gov.form===1){box(0,-60,16,8,'#ffcb38');for(let k of [-9,0,9])box(k,-68,4,8
 else{box(14,-19,5,6,'#ffd34b');box(14,-20,3,3,'#86f7ff')}}
 if(focus===id||S.favorites?.includes(n.id+':'+id)){box(0,-79,8,8,'#ffdd35');box(0,-83,4,4,'#ffff92')}}
 q.restore()}
+if(knows(n,15))rail(n,x-50,y+130)
 weatherArt(n,x,y)
-if(a>=5){let l=x+cos(clock)*114,b=y-108+sin(clock)*34;box(l,b,22,9,'#72ffff');box(l,b-10,13,11,c)}
+if(knows(n,29)){let l=x+cos(clock)*114,b=y-108+sin(clock)*34;box(l,b,22,9,'#72ffff');box(l,b-10,13,11,c)}
 }
 function jobProp(t){
 let k=t.career,bob=sin(clock*5)
@@ -1572,6 +1713,13 @@ registers.set(n.id,r)
 if(n.battleYear!=null)check(int(n.battleYear))
 if(n.rebuild!=null)check(int(n.rebuild))
 if(n.pact!=null)check(int(n.pact))
+if(n.lab){
+let l=n.lab
+check(int(l.mask,1073741823)&&Number.isInteger(l.target)&&int(l.target+1,30)&&Number.isInteger(l.focus)&&int(l.focus+1,6))
+check(Number.isFinite(l.progress)&&l.progress>=0&&Number.isFinite(l.output)&&l.output>=0)
+check(list(l.log,30)&&l.log.every(r=>list(r,4)&&r.length===4&&r.every(Number.isSafeInteger)&&int(r[0],29)&&int(r[1])&&int(r[3],2)))
+check(l.log.reduce((a,e)=>a|(1<<e[0]),0)===l.mask)
+}
 if(n.gov){
 let p=n.gov
 check(n.roll&&int(p.head+1,n.roll.next)&&int(p.form,5)&&int(p.policy,4))
