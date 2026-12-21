@@ -105,7 +105,119 @@ let r=w/2;poly(shade(c,.78),x-w,y-r,x,y,x,y+h+1,x-w,y-r+h+1)
 poly(shade(c,.58),x+w,y-r,x,y,x,y+h+1,x+w,y-r+h+1)
 poly(c,x,y-w,x+w,y-r,x,y+.5,x-w,y-r)}
 const biomes=['Meadow','Tundra','Desert','Blossom','Rainforest'],colors=['#91d744','#f3fcff','#ffcf72','#b2df59','#3ec982']
-function terrain(seed){
+let ground=new Map(),springs=[],streams=[],terrainKey='',paintKey='',brush=2
+const keyOf=(i,j)=>i*512+j,dirs=[[1,0],[0,1],[-1,0],[0,-1]]
+const powers=['Raise','Lower','Spring','Pond','Drain','Forest','Meadow','Tundra','Desert','Blossom','Rainforest','Volcano']
+function shapeMenu(){
+show('Landscape')}
+function landOptions(){
+panel.insertAdjacentHTML('beforeend',`<p>Change the land under your finger. Small brushes give precise control near towns.</p>
+<select aria-label="Brush radius" onchange="brush=+this.value">${[1,2,4,7].map(r=>'<option value="'+r+'" '+(r==brush?'selected':'')+'>Radius '+r+'</option>').join('')}</select>
+<h3>Land & water</h3>${powers.map((p,i)=>(i===5?'<h3>Vegetation & climate</h3>':i===11?'<h3>Geology</h3>':'')+'<button onclick="select('+(9+i)+');closePanel()">'+p+'</button>').join('')}
+<p>Raise seabeds into islands. Springs follow downhill channels. Ponds store water. Forests grow in moderate climates. Submerging homes can destroy settlements.</p>`)
+}
+function tileAt(i,j){return ground.get(keyOf(i,j))}
+function neighbors(t){return dirs.map(([a,b])=>tileAt(t.i+a,t.j+b)).filter(Boolean)}
+function baseWater(){
+springs=[]
+for(let t of [...tiles].sort((a,b)=>b.h-a.h)){
+if(t.h<6||springs.length>=18)break
+if(t.b!=2&&springs.every(s=>hypot(s.i-t.i,s.j-t.j)>19))springs.push(t)
+}}
+function changeGround([i,j,k,r]){
+for(let a=-r;a<=r;a++)for(let b=-r;b<=r;b++){
+let d=hypot(a,b);if(d>r)continue
+let u=i+a,v=j+b
+if(abs(u-v)>128||abs(u+v)>128)continue
+let t=tileAt(u,v)
+if(!t){
+if(k!=0&&k!=11)continue
+t={i:u,j:v,h:0,b:0,d:-2,s:.5,r:.6};ground.set(keyOf(u,v),t);land.push(t)}
+let depth=1+floor((r-d)*.72)
+if(k===14){if(t.h>1)t.h--;project(t);continue}
+if(k===15){if(t.lava){t.lava=false;t.scar=true}continue}
+if(k===16){if(!t.h){t.h=1;t.d=0;t.b=0}project(t);continue}
+if(k===0||k===1||k===11||k===12||k===13){
+let delta=k===0?depth:k===1?-depth:k===11?(d<1?3:depth*2):k===12?(d<r*.75?-depth:1):a<0?-1:1
+t.h=max(0,min(28,t.h+delta));t.d=t.h?3:-2
+t.pond=false;t.drain=false;t.scar=k>=11;t.lava=k===11&&d<1.5
+if(!t.h)t.source=false
+}else if(t.h){
+if(k===2&&d===0){t.source=true;t.drain=false}
+if(k===3){t.pond=true;t.drain=false;t.h=max(1,t.h-1)}
+if(k===4){t.drain=true;t.pond=t.source=false}
+if(k===5){t.b=4;t.r=.1;t.scar=false;t.lava=false;t.h=max(2,t.h)}
+if(k>=6&&k<=10){t.b=k-6;t.scar=t.lava=false}
+}
+project(t)
+}}
+function waterways(){
+streams=[]
+for(let t of land){t.water=t.pond&&t.h?'Pond':'';t.flow=null}
+for(let source of [...springs,...land.filter(t=>t.source)]){
+let t=source,visited=new Set()
+while(t&&t.h&&!t.drain&&!visited.has(t)&&visited.size<90){
+visited.add(t)
+if(t.water||t.lava)break
+let options=neighbors(t).filter(m=>!visited.has(m)&&!m.drain&&!m.lava&&m.h<=t.h)
+options.sort((a,b)=>a.h-b.h||a.d-b.d||a.r-b.r)
+let next=options[0]
+t.water=next?'River':'Pond'
+if(next)t.flow=next
+t=next
+}}
+streams=land.filter(t=>t.water)
+tiles=land.filter(t=>t.h)
+for(let t of tiles)t.fresh=!!t.water
+for(let t of streams)for(let a=-3;a<=3;a++)for(let b=-3;b<=3;b++){
+let m=tileAt(t.i+a,t.j+b);if(m&&a*a+b*b<=10)m.fresh=true}
+}
+const surfaceKeys=new WeakMap()
+function surfaceKey(){
+let edits=S.edits
+if(!edits?.length)return S.seed+'|'
+let cache=surfaceKeys.get(edits)
+if(cache?.length===edits.length)return cache.key
+let key=S.seed+'|'+JSON.stringify(edits)
+surfaceKeys.set(edits,{length:edits.length,key});return key
+}
+function syncTerrain(draw=false){
+let k=surfaceKey()
+if(k!==terrainKey)terrain(S.seed,false)
+if(draw&&paintKey!==k)paint()
+}
+function mapPoint(x,y){
+let t=nearest(x,y)
+return t||{i:round((x/20+y/10)/2),j:round((y/10-x/20)/2),x,y,t:y}
+}
+function landscape(t,k,r,automatic=false){
+if(abs(t.i-t.j)>125||abs(t.i+t.j)>125)return flash('Choose a spot inside the archipelago')
+if(!tileAt(t.i,t.j)?.h&&k!=0&&k!=11&&k!=16)return flash('Start on land')
+let edit=[t.i,t.j,k,r,S.year]
+;(S.edits??=[]).push(edit)
+changeGround(edit);waterways();terrainKey=surfaceKey()
+let changes=[]
+for(let n of S.ns){
+let m=tileAt(n.t.i,n.t.j);if(!m)continue
+if(!m.h||m.lava){n.p=0;n.loss=m.lava?'Lava':'Submerged';changes.push(n.name+' lost')}
+else if(m.fresh!==n.t.fresh)changes.push(n.name+(m.fresh?' gained water':' lost water'))
+n.t=townTile(m)
+}
+note((powers[k]||['Impact crater','Fault','River erosion','Lava cooled','Delta formed'][k-12])+' · '+t.i+', '+t.j+(changes.length?' · '+changes.join(', '):''))
+clean()
+if(!automatic){saveFrame();persist();if(view)show(view)}
+}
+function townTile({flow,...t}){return t}
+function drawWater(){
+if(z<.28)return
+for(let m of streams){
+let {x,t,flow}=m
+if(abs(X+x*z-W/2)>W/2+50||abs(Y+t*z-H/2)>H/2+50)continue
+let f=(clock*.85+m.s)%1
+if(flow){x+=(flow.x-x)*f;t+=(flow.t-t)*f}
+q.fillStyle='#d4ffffaa';q.fillRect(x-4,t-10,8,2)
+}}
+function terrain(seed,draw=true){
 land=[];let a=seed,rand=()=>((a=Math.imul(a,1664525)+1013904223>>>0)/4294967296)
 for(let i=-130;i<=130;i++)for(let j=-130;j<=130;j++){
 let u=i-j,v=i+j,x=u*20,y=v*10,r=rand(),noise=sin(u*.25+seed)*2+cos(v*.3)*2+sin(i*.67)*1.7+cos(j*.47)*1.6+r*1.5
@@ -117,15 +229,25 @@ let m=sin(i*.24)+cos(j*.32)+sin(.35*j+i*.15)
 let h=d<0?0:floor(d*.24)+1+floor(max(0,m-.65)*min(1,d/9)*(b==1?8:b==2?2:4))
 land.push({i,j,x,y,b,d,h,r,s:rand(),t:y-h*10})
 }
-tiles=land.filter(t=>t.h);paint()}
-function paint(){
+tiles=land.filter(t=>t.h)
+ground=new Map(land.map(t=>[keyOf(t.i,t.j),t]))
+baseWater()
+for(let edit of S.edits||[])changeGround(edit)
+waterways();terrainKey=surfaceKey()
+if(draw)paint()}
+function paint(){paintKey=terrainKey;
 land.forEach(project)
 q=scene.getContext('2d');q.setTransform(1,0,0,1,2700,1500);q.clearRect(-2700,-1500,5400,3000)
-for(let {x,y,h,b,d,r,s,t} of [...land].sort((a,b)=>a.y-b.y)){
+for(let {x,y,h,b,d,r,s,t,water,scar,lava,flow} of [...land].sort((a,b)=>a.y-b.y)){
 if(!h){box(x,y,21,1,shade(d>-1?'#91f6e6':d>-3?'#37d8dc':'#1bb9d3',.97+s*.06));continue}
 let c=h==1?'#ffe69b':h>=12?'#fafeff':h>=8?'#9fa9af':colors[b]
 box(x,t+8,20.4,h*10-5,h>=8?'#83849a':b==2?'#dd8850':'#bb8153')
+if(scar)c=lava?'#ff6725':'#7a6660'
+if(water){box(x,t,20.5,9,water=='Pond'?'#29bed6':'#34dce4')
+if(flow&&flow.h<h&&flow.y>y)box((x+flow.x)/2,t+1,10,(h-flow.h)*10+4,'#54dfe8')
+continue}
 box(x,t,20.5,9,shade(c,.93+s*.12))
+if(scar)continue
 let l=t-10
 if(h<2||h>=8)continue
 if(b==2){if(r<.046){box(x,l-29,5,30,'#5aac54');box(x-8,l-18,4,11,'#75bb45');box(x-5,l-10,7,4,'#75bb45')}else if(r>.96)box(x,l-7,9,9,'#ef9d55');continue}
@@ -147,7 +269,7 @@ function flash(s){if(quiet)return;$('#toast').textContent=s;clearTimeout(timer);
 function found(t,parent){
 let id=S.count++,name=pick(['Ara','Ves','Sol','Koa','Zin','Oro','Ael','Tir','Ny','Fer','Uma','Ish'])+pick(['lia','ra','en','os','ari','ka','una','is','on'])
 if(records().some(n=>n.name==name))name+=' '+id
-let n={id,name,t,p:parent?60:35,tech:parent?parent.tech*.88:0,food:75,genes:parent?[...parent.genes]:[],lang:(parent?parent.lang.slice(0,2):pick(['Lu','Ro','Ki','Va','Se']))+pick(['mai','to','nak','shu','rè','vaa'])+pick(['i','a','u']),mood:rng(),weather:0,end:0,born:S.year,ally:null,war:null}
+let n={id,name,t:townTile(t),p:parent?60:35,tech:parent?parent.tech*.88:0,food:75,genes:parent?[...parent.genes]:[],lang:(parent?parent.lang.slice(0,2):pick(['Lu','Ro','Ki','Va','Se']))+pick(['mai','to','nak','shu','rè','vaa'])+pick(['i','a','u']),mood:rng(),weather:0,end:0,born:S.year,ally:null,war:null}
 n.parent=parent?.id??null
 if(parent&&rng()<.76)n.lang=parent.lang
 n.peak=n.p;n.goods=[];n.contacts=[];n.changes=[];n.style=floor(rng()*4);n.milestones=[[S.year,age(n)]]
@@ -184,13 +306,28 @@ n.sky=['Clear','',b==1?'Snow':'Rain','Heat','Storm','Quake','Ash'][k]
 if(k==2&&p>=3)n.sky='Flood'
 n.weather=k==2?(p>=3?-p*1.7:b==1?.45:1.4*p):k==3?-(n.genes.includes(2)?.35:1.1)*p:k==4?(n.genes.includes(5)?0:n.force?-5:-1.25):k==5?-2:k==6?-6:0
 }
-function tick(){
+function reshape(){
+let edits=S.edits||[]
+for(let i=edits.length-1;i>=0;i--){
+let [x,y,k,r,year]=edits[i]
+if(year<S.year-15)break
+if(k===11&&S.year===year+15)landscape({i:x,j:y},15,r,true)
+}
+if(S.year%120||edits.length>=5000)return
+let coastal=S.year%360===0
+let spots=streams.filter(m=>m.flow&&(coastal?!m.flow.h:m.h>1&&m.flow.h<m.h))
+if(!spots.length)return
+let m=spots[(S.seed+S.year/120)%spots.length]
+landscape(coastal?m.flow:m,coastal?16:14,0,true)
+}
+function tick(){syncTerrain();
 S.year++
+reshape()
 for(let n of [...S.ns]){
 let b=n.t.b,a=age(n),has=k=>+n.genes.includes(k)
 climate(n)
-let cap=(240+120*a+has(b)*160+has(5)*(n.t.h<=2?70:0)+has(6)*(n.t.h>=6?90:0)+has(7)*35+n.goods.includes(0)*65)*[1.35,.74,.62,1.1,1.22][b]
-n.food=max(0,min(100,n.food+2.5-2.6*n.p/cap+n.weather+(rng()-.51)*6))
+let cap=(240+(n.t.fresh?95:0)+120*a+has(b)*160+has(5)*(n.t.h<=2?70:0)+has(6)*(n.t.h>=6?90:0)+has(7)*35+n.goods.includes(0)*65)*[1.35,.74,.62,1.1,1.22][b]
+n.food=max(0,min(100,n.food+(n.t.fresh?.34:0)+2.5-2.6*n.p/cap+n.weather+(rng()-.51)*6))
 n.p=max(0,n.p+round(n.p*(n.food<12?-.08:n.food<33?-.012:.021+has(0)*.006)+rng()*2-1))
 n.tech+=(.48+n.food/160+.15*a+n.goods.length*.06)*[1,1.25,1.38,1.1,.97][b]
 if(age(n)>a)note(n.name+' entered the '+ages[a+1]+' Age')
@@ -203,13 +340,16 @@ if(enemy){n.p=max(0,n.p-Math.ceil(enemy.p*.029*(1+age(enemy)*.1)/(1+a*.09)));if(
 else if(friend){exchange(n,friend);n.tech+=.36;n.food=min(100,n.food+1);if(rng()<.009)friend.ally=n.ally=null}
 else if(rng()<.025){let other=S.ns.filter(m=>m!=n&&dist(m.t,n.t)<900+a*500&&!by(m.war)&&!by(m.ally)).sort((l,r)=>dist(n.t,l.t)-dist(n.t,r.t))[0];if(other){let war=!(n.truce>S.year||other.truce>S.year)&&rng()<n.mood*.58+(n.food<30?.35:0),key=war?'war':'ally';n[key]=other.id;other[key]=n.id;note(n.name+(war?' attacked ':' began trading with ')+other.name)}}
 if(n.p>185&&S.ns.length<40&&rng()<.017){
-for(let k=0;k<40;k++){let t=pick(tiles);if(t.h>1&&dist(t,n.t)<640+a*200+has(3)*290&&S.ns.every(m=>dist(m.t,t)>255)){n.p-=60;found(t,n);break}}}
+for(let k=0;k<40;k++){let t=pick(tiles);if(!t.water&&!t.lava&&t.h>1&&dist(t,n.t)<640+a*200+has(3)*290&&S.ns.every(m=>dist(m.t,t)>255)){n.p-=60;found(t,n);break}}}
 }
 clean();saveFrame()}
-function clean(){S.ns=S.ns.filter(n=>{if(!n.p){n.died=S.year;n.cause=n.force?n.sky:by(n.war)?'War with '+by(n.war).name:n.food<33?'Famine':'Population collapse';(S.dead??=[]).push(structuredClone(n));note(n.name+' fell · '+n.cause)};return n.p>0});if(!S.ns.length)speed(0)}
-function saveFrame(){hist.push({...structuredClone({...S,dead:null,log:null}),dead:[...(S.dead||[])],log:S.log.slice()});if(hist.length>501)hist.shift()}
+function clean(){S.ns=S.ns.filter(n=>{if(!n.p){n.died=S.year;n.cause=n.loss?n.loss:n.force?n.sky:by(n.war)?'War with '+by(n.war).name:n.food<33?'Famine':'Population collapse';(S.dead??=[]).push(structuredClone(n));note(n.name+' fell · '+n.cause)};return n.p>0});if(!S.ns.length)speed(0)}
+function saveFrame(){hist.push({...structuredClone({...S,edits:undefined,dead:null,log:null}),edits:S.edits?.slice(),dead:[...(S.dead||[])],log:S.log.slice()});if(hist.length>501)hist.shift()}
 function speed(v){if(v&&busy)return;if(v&&view=="Worlds")closePanel();rate=v;$('#play').textContent=v?'❚❚':'▶︎';$('#play').title=v?'Pause':'Play';[...$('#time').children].forEach((b,i)=>b.className=i>2&&v==[1,5,25][i-3]?'on':'')}
-function select(i){tool=i;[...$('footer').children].forEach((b,j)=>b.className=j==i?'on':'');$('#hint').textContent=['Select a nation to visit its people','Plant a seed on land to start a civilization','Bring rain to a region','Bring intense heat to a region','Flood a region','Shake the earth','Strike a region from space','Give a nation advanced tools','Trigger a genetic mutation'][i]}
+let earthButton=document.createElement('button')
+earthButton.append(pixel('....w..../...www.../..wsssw../..ssdss../.ssddds../.ddldddg./ggllggggg/ooooooooo/ddddddddd'),'Land')
+earthButton.onclick=shapeMenu;$('footer').append(earthButton)
+function select(i){tool=i;[...$('footer').children].forEach((b,j)=>b.className=j==min(9,i)?'on':'');$('#hint').textContent=['Select a nation to visit its people','Plant a seed on land to start a civilization','Bring rain to a region','Bring intense heat to a region','Flood a region','Shake the earth','Strike a region from space','Give a nation advanced tools','Trigger a genetic mutation'][i]||powers[i-9]+' · Tap the map · Inspect to finish'}
 async function newWorld(){speed(0);if(await persist()){reset();makeWorld('World '+(library.length+1));persist()}}
 function reset(){S={year:0,r:floor(random()*1e6),ns:[],log:[],count:0};S.dead=[];S.revised=true;S.version=2;S.seed=S.r;terrain(S.r);hist=[];fx=[];saveFrame();fit();speed(0);select(1);closePanel()}
 function closePanel(){panel.style.display='none';view=''}
@@ -225,7 +365,7 @@ let all=records(),rel=all.find(m=>m.id==n.parent),kids=all.filter(m=>m.parent===
 return `<h3>${n.name} · Human</h3>
 ${n.died==null?'<button onclick="visit('+n.id+')">Visit</button>':'Fell in '+n.died+' · '+n.cause+' <button onclick="site('+n.id+')">Locate</button>'}
 <button onclick="show('Timeline')">Timeline</button>
-<p>${biomes[n.t.b]} · Elevation ${n.t.h} · ${n.sky}<br>Founded ${n.born} · ${(n.died??S.year)-n.born} years<br>Population ${n.p} · Peak ${n.peak}<br>Food ${round(n.food)}% · ${ages[age(n)]} Age</p>
+<p>${biomes[n.t.b]} · Elevation ${n.t.h} · ${n.t.fresh?"Fresh water":"Rain-fed"} · ${n.sky}<br>Founded ${n.born} · ${(n.died??S.year)-n.born} years<br>Population ${n.p} · Peak ${n.peak}<br>Food ${round(n.food)}% · ${ages[age(n)]} Age</p>
 <h3>Ancestry</h3>Origin · ${rel?link(rel):n.parent===undefined?'Unrecorded':'Seeded here'}<br>Descendants · ${kids.map(link).join('')||'None'}
 <h3>Population traits</h3>${n.genes.map(k=>traits[k]).join(' · ')||'No recorded traits'}
 ${n.changes.slice(-10).reverse().map(([y,t,r])=>'<small>'+y+' · '+t+' · '+r+'</small>').join('')}
@@ -242,28 +382,31 @@ ${all.map(n=>`<div class="life">${link(n)} ${n.born} – ${n.died??'now'} · ${b
 }
 function show(v){if(busy&&quiet&&v!="Comparison"&&v!="While away")return;if(v=='Worlds')speed(0);if(v!=view)panel.scrollTop=0;view=v;panel.style.display='block';let n=by(active),body=''
 if(v=='Worlds')body=worldsUI()
-if(v=='Guide')body='<p>Plant life in any biome. Meadows feed more people. Harsh deserts speed invention. Local traits improve survival.</p><p>Drag to pan, pinch or scroll to zoom. Weather changes naturally. Repeat Rain or Sun to intensify it up to 5×. Excess rain floods fields. Use Inspect or the flag to visit nations. Rain helps crops. Disasters can trigger mutations or extinction.</p><p>Space pauses. Rewind steps back 10 years through up to 500 years. Resuming creates a new future.</p><button onclick="show(\'Confirm\')">New world</button>'
+if(v=='Guide')body='<p>Plant life in any biome. Meadows feed more people. Harsh deserts speed invention. Local traits improve survival.</p><p>Drag to pan, pinch or scroll to zoom. Weather changes naturally. Repeat Rain or Sun to intensify it up to 5×. Excess rain floods fields. Use Land to raise islands, cut channels and add springs. Nearby fresh water supports more people. Use Inspect or the flag to visit nations. Rain helps crops. Disasters can trigger mutations or extinction.</p><p>Space pauses. Rewind steps back 10 years through up to 500 years. Resuming creates a new future.</p><button onclick="show(\'Confirm\')">New world</button>'
 if(v=='Confirm')body='Save this world and start another?<br><button onclick="newWorld()">Create new world</button><button onclick="closePanel()">Cancel</button>'
 if(v=='Timeline')body=timeline()
 if(v=='Species report')body=report(records().find(m=>m.id==active))
 if(v=='History')body='<button onclick="show(\'Timeline\')">Lifespans</button> Recent events'+S.log.map(([y,s])=>'<p>Year '+y+' · '+s+'</p>').join('')||'Plant a seed to begin.'
 if(v=='Nations')body=S.ns.map(m=>'<button onclick="visit('+m.id+')">'+m.name+' · '+m.p+' people</button>').join('')||'No living nations.'
 if(v=='Visit')body=!n?'This nation has fallen.':`<b>${biomes[n.t.b]} · ${ages[age(n)]} Age</b><br>${n.sky||'Clear'} · ${n.force?'×'+n.power+' for '+(n.end-S.year)+' years':'Natural'} ${n.force?'<button onclick="natural()">Restore</button>':''}<p>${n.p} people · ${round(n.food)}% food<br>Language · ${n.lang}<br>Lineage · ${n.genes.map(k=>traits[k]).join(', ')||'Human'}<br>${by(n.war)?'At war with '+by(n.war).name:by(n.ally)?'Trading with '+by(n.ally).name:'Independent'}</p>${by(n.war)?'<button onclick="ceasefire()">Make peace</button>':''}<button onclick="visit(active)">Zoom to town</button><button class="on" onclick="inspectRecord(active)">Species report</button><button onclick="speed(0);show('Timeline')">Timeline</button><br>Talk to a resident<br><button onclick="talk(0)">Grower</button><button onclick="talk(1)">Inventor</button><button onclick="talk(2)">Scout</button><p>${dialog}</p>`
-panel.innerHTML='<button style="float:right" onclick="closePanel()">✕</button><h2>'+(v=='Visit'&&n?n.name:v)+'</h2>'+body}
+panel.innerHTML='<button style="float:right" onclick="closePanel()">✕</button><h2>'+(v=='Visit'&&n?n.name:v)+'</h2>'+body;if(v==='Landscape')landOptions()}
 function nearest(x,y){let d=Infinity,t;for(let m of tiles){let f=abs(x-m.x)+2*abs(y-m.t+10);if(f<d){d=f;t=m}}return d<32?t:null}
 function natural(){let n=by(active);if(!n)return;n.end=0;climate(n);saveFrame();show(view)}
 function act(x,y){if(playback||busy||!ready)return;
+syncTerrain()
+if(tool>=9)return landscape(mapPoint(x,y),tool-9,tool===11?1:brush)
 let label=S.ns.find(m=>abs(m.t.x-x)*z<38&&abs(m.t.t-181-y)*z<14)
 if(label&&tool!=1){x=label.t.x;y=label.t.t}
 let t=nearest(x,y),near=S.ns.filter(n=>hypot(x-n.t.x,y-n.t.t)<(tool>=2&&tool<=6?230:126)).sort((a,b)=>hypot(x-a.t.x,y-a.t.t)-hypot(x-b.t.x,y-b.t.t)),n=near[0]
-if(tool==0){n=label||n;if(n){active=n.id;dialog="";show("Visit")}else flash(t?biomes[t.b]:'Ocean');return}
-if(tool==1){if(!t)return flash('Choose a land tile');if(S.ns.some(m=>dist(t,m.t)<205))return flash('Choose open land farther away');found(t);select(0);speed(1)}
+if(tool==0){n=label||n;if(n){active=n.id;dialog="";show("Visit")}else flash(t?(t.water||biomes[t.b])+(t.fresh?' · Fresh water':''):'Ocean');return}
+if(tool==1){if(!t||t.water||t.lava)return flash('Choose dry land');if(S.ns.some(m=>dist(t,m.t)<205))return flash('Choose open land farther away');found(t);select(0);speed(1)}
 else{
-if(!n)return flash('Aim closer to a nation')
+if((tool===5||tool===6)&&t)landscape(t,tool===6?12:13,tool===6?5:3,true)
+if(!n){if((tool===5||tool===6)&&t){saveFrame();persist();return}return flash('Aim closer to a nation')}
 if(tool==7){n.tech+=160;note(n.name+' received advanced tools')}
 else if(tool==8)adapt(n,'Intervention')
-else for(let m of near){m.power=tool<=3&&m.force==tool?min(5,m.power+1):1;m.force=tool;m.end=S.year+18;climate(m);m.p=floor(m.p*[1,1,1,.96,m.genes.includes(5)?.98:.7,.62,.16][tool]);note(m.sky+' ×'+m.power+' · '+m.name+' · 18 years')}
-clean();if(view&&view!='Species report'&&view!='Timeline'&&view!='History')show(view)}
+else for(let m of near.filter(m=>m.p>0)){m.power=tool<=3&&m.force==tool?min(5,m.power+1):1;m.force=tool;m.end=S.year+18;climate(m);m.p=floor(m.p*[1,1,1,.96,m.genes.includes(5)?.98:.7,.62,.16][tool]);note(m.sky+' ×'+m.power+' · '+m.name+' · 18 years')}
+clean();if(view&&view!='Species report'&&view!='Timeline'&&view!='History'&&view!='Landscape')show(view)}
 fx.push({x,y,k:tool,start:performance.now()});saveFrame()}
 let drag,mouse
 let points=new Map(),pinch
@@ -351,19 +494,20 @@ q.restore()}
 function frame(now){
 if(now-last<30){requestAnimationFrame(frame);return}
 let dt=min(.15,(now-last)/1000);last=now;acc+=dt*rate;if(rate)clock+=dt*Math.sqrt(rate)
-while(acc>=1){acc--;tick();if(view&&view!='Species report'&&view!='Timeline'&&view!='History')show(view)}
+while(acc>=1){acc--;tick();if(view&&view!='Species report'&&view!='Timeline'&&view!='History'&&view!='Landscape')show(view)}
 if(playback)drawReplay(dt,now);else render(now)
 requestAnimationFrame(frame)}
-function render(now){
+function render(now){syncTerrain(true);
 let bg=g.createLinearGradient(0,0,0,H);bg.addColorStop(0,'#168bc1');bg.addColorStop(.55,'#15add1');bg.addColorStop(1,'#117db3');g.fillStyle=bg;g.fillRect(0,0,W,H)
 g.save();g.translate(X,Y);g.scale(z,z);q=g
 for(let j=0;j<1700;j++){g.fillStyle='rgba(176,251,255,'+(.22+.18*sin(now*.002+j))+')';g.fillRect((j*379%4201)-2100+sin(j+now*.0006)*10,(j*j*13%2609)-1300,9+j%25,3)}
 let sx=max(0,floor(2700-X/z)),sy=max(0,floor(1500-Y/z)),sw=min(5400-sx,Math.ceil(W/z)+2),sh=min(3000-sy,Math.ceil(H/z)+2)
 if(sw>0&&sh>0)g.drawImage(scene,sx,sy,sw,sh,sx-2700,sy-1500,sw,sh)
-S.ns.filter(n=>abs(X+n.t.x*z-W/2)<W/2+200*z&&abs(Y+n.t.t*z-H/2)<H/2+220*z).sort((a,b)=>a.t.t-b.t.t).forEach(town)
+drawWater();S.ns.filter(n=>abs(X+n.t.x*z-W/2)<W/2+200*z&&abs(Y+n.t.t*z-H/2)<H/2+220*z).sort((a,b)=>a.t.t-b.t.t).forEach(town)
 if(mouse&&!drag){let x=(mouse[0]-X)/z,y=(mouse[1]-Y)/z,t=nearest(x,y)
 if(tool==1&&t){poly('#fff8',t.x-22,t.t-10,t.x,t.t-21,t.x+22,t.t-10,t.x,t.t+1)}
-if(tool>1){g.strokeStyle='#fff9';g.lineWidth=3;g.beginPath();g.arc(x,y,tool<7?230:126,0,7);g.stroke()}}
+if(tool>=9){let p=mapPoint(x,y);g.strokeStyle='#fff';g.lineWidth=2/z;g.beginPath();g.ellipse(p.x,p.t-10,28*brush,14*brush,0,0,7);g.stroke()}
+else if(tool>1){g.strokeStyle='#fff9';g.lineWidth=3;g.beginPath();g.arc(x,y,tool<7?230:126,0,7);g.stroke()}}
 fx=fx.filter(e=>(now-e.start)<1800)
 for(let {x,y,k,start} of fx){let f=(now-start)/1800
 g.globalAlpha=1-f
@@ -480,7 +624,7 @@ if(!playback)return
 if(cursor===hist.length-1)cursor=0
 playback.playing=!playback.playing;refreshReplay()
 }
-function finishReplay(){
+function finishReplay(){syncTerrain(true);
 playback=null;document.body.classList.remove('replaying');show('Worlds')
 }
 function drawReplay(dt,now){
@@ -517,7 +661,7 @@ while(copy.year<year&&copy.ns.length){
 let original=S,frames=hist
 try{
 S=copy;hist=past
-for(let n=0;n<20&&S.year<year&&S.ns.length;n++)tick()
+syncTerrain();for(let n=0;n<20&&S.year<year&&S.ns.length;n++)tick()
 past.length=0
 }finally{S=original;hist=frames}
 $('#toast').textContent=name+' · '+copy.year+' / '+year
@@ -597,6 +741,7 @@ let lastYear=0
 for(let h of [...frames,state]){
 check(int(h.year)&&h.year>=lastYear&&int(h.r)&&int(h.count)&&int(h.seed)&&h.seed===state.seed&&list(h.ns,40))
 lastYear=h.year;h.ns.forEach(nation)
+if(h.edits)check(list(h.edits,10000)&&h.edits.every(e=>list(e,5)&&Number.isInteger(e[0])&&abs(e[0])<=130&&Number.isInteger(e[1])&&abs(e[1])<=130&&int(e[2],16)&&int(e[3],7)&&int(e[4])))
 if(h!==state)check(int(h.dead,state.dead.length)&&list(h.log,3000)&&h.log.every(i=>int(i,events.length-1)))
 }
 return payload.data
