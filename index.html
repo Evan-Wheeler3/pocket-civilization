@@ -44,9 +44,11 @@ footer button canvas{width:24px;height:24px}
 aside{top:6px;bottom:76px;right:6px;max-height:none}
 #toast{top:116px}
 }
+aside select{padding:10px;color:white;background:#294260;border-radius:8px;max-width:100%;font:inherit;margin:4px 0}
+aside input{accent-color:#ffce53;min-height:32px}
 </style>
 <canvas id="map"></canvas><header class="panel"><span id="logo"></span><div>Pocket Civilization<small id="stats">0 people · 0 nations</small></div></header>
-<div id="time" class="panel"><div id="year"></div><button title="Rewind 10 years" onclick="rewind()">◀︎◀︎</button><button id="play" onclick="speed(rate?0:1)"></button><button onclick="speed(1)">1×</button><button onclick="speed(5)">5×</button><button onclick="speed(25)">25×</button></div>
+<div id="time" class="panel"><div id="year"></div><button title="Worlds and rewind" onclick="rewind()">◀︎◀︎</button><button id="play" onclick="speed(rate?0:1)"></button><button onclick="speed(1)">1×</button><button onclick="speed(5)">5×</button><button onclick="speed(25)">25×</button></div>
 <div class="panel" id="controls"></div><div id="toast"></div><div class="panel" id="zoom"></div><footer class="panel"></footer><div class="panel" id="hint"></div><aside></aside>
 <script>
 const $=s=>document.querySelector(s),C=$('#map'),g=C.getContext('2d'),panel=$('aside'),{sin,cos,floor,round,abs,hypot,min,max,random}=Math
@@ -126,7 +128,7 @@ function age(n){return min(7,floor(Math.sqrt(n.tech/55)))}
 function rng(){return (S.r=Math.imul(S.r,1664525)+1013904223>>>0)/4294967296}
 function pick(a){return a[floor(rng()*a.length)]}
 function note(s){S.log.unshift([S.year,s]);S.log.length=min(3000,S.log.length);flash(s)}
-function flash(s){$('#toast').textContent=s;clearTimeout(timer);timer=setTimeout(()=>$('#toast').textContent='',2800)}
+function flash(s){if(quiet)return;$('#toast').textContent=s;clearTimeout(timer);timer=setTimeout(()=>$('#toast').textContent='',2800)}
 function found(t,parent){
 let id=S.count++,name=pick(['Ara','Ves','Sol','Koa','Zin','Oro','Ael','Tir','Ny','Fer','Uma','Ish'])+pick(['lia','ra','en','os','ari','ka','una','is','on'])
 if(records().some(n=>n.name==name))name+=' '+id
@@ -184,16 +186,16 @@ if(n.parent!=null&&S.year-n.born==160&&records().find(m=>m.id==n.parent)?.lang==
 let enemy=by(n.war),friend=by(n.ally)
 if(enemy){n.p=max(0,n.p-Math.ceil(enemy.p*.029*(1+age(enemy)*.1)/(1+a*.09)));if(rng()<.035){enemy.war=n.war=null;note(n.name+' signed a truce with '+enemy.name)}}
 else if(friend){exchange(n,friend);n.tech+=.36;n.food=min(100,n.food+1);if(rng()<.009)friend.ally=n.ally=null}
-else if(rng()<.025){let other=S.ns.filter(m=>m!=n&&dist(m.t,n.t)<900+a*500&&!by(m.war)&&!by(m.ally)).sort((l,r)=>dist(n.t,l.t)-dist(n.t,r.t))[0];if(other){let war=rng()<n.mood*.58+(n.food<30?.35:0),key=war?'war':'ally';n[key]=other.id;other[key]=n.id;note(n.name+(war?' attacked ':' began trading with ')+other.name)}}
+else if(rng()<.025){let other=S.ns.filter(m=>m!=n&&dist(m.t,n.t)<900+a*500&&!by(m.war)&&!by(m.ally)).sort((l,r)=>dist(n.t,l.t)-dist(n.t,r.t))[0];if(other){let war=!(n.truce>S.year||other.truce>S.year)&&rng()<n.mood*.58+(n.food<30?.35:0),key=war?'war':'ally';n[key]=other.id;other[key]=n.id;note(n.name+(war?' attacked ':' began trading with ')+other.name)}}
 if(n.p>185&&S.ns.length<40&&rng()<.017){
 for(let k=0;k<40;k++){let t=pick(tiles);if(t.h>1&&dist(t,n.t)<640+a*200+has(3)*290&&S.ns.every(m=>dist(m.t,t)>255)){n.p-=60;found(t,n);break}}}
 }
 clean();saveFrame()}
 function clean(){S.ns=S.ns.filter(n=>{if(!n.p){n.died=S.year;n.cause=n.force?n.sky:by(n.war)?'War with '+by(n.war).name:n.food<33?'Famine':'Population collapse';(S.dead??=[]).push(structuredClone(n));note(n.name+' fell · '+n.cause)};return n.p>0});if(!S.ns.length)speed(0)}
 function saveFrame(){hist.push({...structuredClone({...S,dead:null,log:null}),dead:[...(S.dead||[])],log:S.log.slice()});if(hist.length>501)hist.shift()}
-function rewind(){speed(0);if(!hist.length)return;let target=max(hist[0].year,S.year-10);while(hist.length>1&&hist.at(-1).year>target)hist.pop();if(!S.year&&hist.length>1)hist.pop();S=structuredClone(hist.at(-1));S.ns.forEach(n=>project(n.t));fx=[];closePanel();select(S.ns.length?0:1);flash('Year '+S.year+' · Resume to branch here')}
-function speed(v){rate=v;$('#play').textContent=v?'❚❚':'▶︎';$('#play').title=v?'Pause':'Play';[...$('#time').children].forEach((b,i)=>b.className=i>2&&v==[1,5,25][i-3]?'on':'')}
+function speed(v){if(v&&busy)return;if(v&&view=="Worlds")closePanel();rate=v;$('#play').textContent=v?'❚❚':'▶︎';$('#play').title=v?'Pause':'Play';[...$('#time').children].forEach((b,i)=>b.className=i>2&&v==[1,5,25][i-3]?'on':'')}
 function select(i){tool=i;[...$('footer').children].forEach((b,j)=>b.className=j==i?'on':'');$('#hint').textContent=['Select a nation to visit its people','Plant a seed on land to start a civilization','Bring rain to a region','Bring intense heat to a region','Flood a region','Shake the earth','Strike a region from space','Give a nation advanced tools','Trigger a genetic mutation'][i]}
+async function newWorld(){speed(0);if(await persist()){reset();makeWorld('World '+(library.length+1));persist()}}
 function reset(){S={year:0,r:floor(random()*1e6),ns:[],log:[],count:0};S.dead=[];S.revised=true;S.version=2;S.seed=S.r;terrain(S.r);hist=[];fx=[];saveFrame();fit();speed(0);select(1);closePanel()}
 function closePanel(){panel.style.display='none';view=''}
 function visit(id){let n=by(id);if(!n)return;z=min(2.3,W/240);X=W*(W<700?.5:.36)-z*n.t.x;Y=H*(W<700?.41:.6)-z*n.t.t;active=id;dialog='';show('Visit')}
@@ -217,24 +219,25 @@ ${n.changes.slice(-10).reverse().map(([y,t,r])=>'<small>'+y+' · '+t+' · '+r+'<
 }
 function timeline(){
 let all=records().sort((a,b)=>a.born-b.born),old=all.find(n=>n.died==null),langs=a=>new Set(a.map(n=>n.lang)).size
-return `<button onclick="show('Timeline')">Lifespans</button><button onclick="show('History')">Events</button>
+return `<button class="on" onclick="branchMenu()">Worlds</button><button onclick="show('Timeline')">Lifespans</button><button onclick="show('History')">Events</button>
 <p>Year ${S.year} · ${S.ns.length} living · ${all.length-S.ns.length} fallen<br>Languages · ${langs(S.ns)} living / ${langs(all)} recorded<br>Oldest living · ${old?link(old)+' '+(S.year-old.born)+' yr':'None'}</p>
 ${all.map(n=>`<div class="life">${link(n)} ${n.born} – ${n.died??'now'} · ${biomes[n.t.b]}
 <div style="background:#08192b"><div style="height:6px;background:${n.died==null?'#65e3bf':'#ed9078'};margin-left:${100*n.born/(S.year+1)}%;width:${100*((n.died??S.year)-n.born+1)/(S.year+1)}%"></div></div>
 <small>${all.find(m=>m.id==n.parent)?.name|| (n.parent===undefined?'Unrecorded':'Founder')} → ${n.lang} · ${n.cause||ages[age(n)]}</small></div>`).join('')||'Plant a seed to begin.'}`
 }
-function show(v){if(v!=view)panel.scrollTop=0;view=v;panel.style.display='block';let n=by(active),body=''
+function show(v){if(v=='Worlds')speed(0);if(v!=view)panel.scrollTop=0;view=v;panel.style.display='block';let n=by(active),body=''
+if(v=='Worlds')body=worldsUI()
 if(v=='Guide')body='<p>Plant life in any biome. Meadows feed more people. Harsh deserts speed invention. Local traits improve survival.</p><p>Drag to pan, pinch or scroll to zoom. Weather changes naturally. Repeat Rain or Sun to intensify it up to 5×. Excess rain floods fields. Use Inspect or the flag to visit nations. Rain helps crops. Disasters can trigger mutations or extinction.</p><p>Space pauses. Rewind steps back 10 years through up to 500 years. Resuming creates a new future.</p><button onclick="show(\'Confirm\')">New world</button>'
-if(v=='Confirm')body='Erase this world and its history?<br><button onclick="reset()">Create new world</button><button onclick="closePanel()">Cancel</button>'
+if(v=='Confirm')body='Save this world and start another?<br><button onclick="newWorld()">Create new world</button><button onclick="closePanel()">Cancel</button>'
 if(v=='Timeline')body=timeline()
 if(v=='Species report')body=report(records().find(m=>m.id==active))
 if(v=='History')body='<button onclick="show(\'Timeline\')">Lifespans</button> Recent events'+S.log.map(([y,s])=>'<p>Year '+y+' · '+s+'</p>').join('')||'Plant a seed to begin.'
 if(v=='Nations')body=S.ns.map(m=>'<button onclick="visit('+m.id+')">'+m.name+' · '+m.p+' people</button>').join('')||'No living nations.'
-if(v=='Visit')body=!n?'This nation has fallen.':`<b>${biomes[n.t.b]} · ${ages[age(n)]} Age</b><br>${n.sky||'Clear'} · ${n.force?'×'+n.power+' for '+(n.end-S.year)+' years':'Natural'} ${n.force?'<button onclick="natural()">Restore</button>':''}<p>${n.p} people · ${round(n.food)}% food<br>Language · ${n.lang}<br>Lineage · ${n.genes.map(k=>traits[k]).join(', ')||'Human'}<br>${by(n.war)?'At war with '+by(n.war).name:by(n.ally)?'Trading with '+by(n.ally).name:'Independent'}</p><button onclick="visit(active)">Zoom to town</button><button class="on" onclick="inspectRecord(active)">Species report</button><button onclick="speed(0);show('Timeline')">Timeline</button><br>Talk to a resident<br><button onclick="talk(0)">Grower</button><button onclick="talk(1)">Inventor</button><button onclick="talk(2)">Scout</button><p>${dialog}</p>`
+if(v=='Visit')body=!n?'This nation has fallen.':`<b>${biomes[n.t.b]} · ${ages[age(n)]} Age</b><br>${n.sky||'Clear'} · ${n.force?'×'+n.power+' for '+(n.end-S.year)+' years':'Natural'} ${n.force?'<button onclick="natural()">Restore</button>':''}<p>${n.p} people · ${round(n.food)}% food<br>Language · ${n.lang}<br>Lineage · ${n.genes.map(k=>traits[k]).join(', ')||'Human'}<br>${by(n.war)?'At war with '+by(n.war).name:by(n.ally)?'Trading with '+by(n.ally).name:'Independent'}</p>${by(n.war)?'<button onclick="ceasefire()">Make peace</button>':''}<button onclick="visit(active)">Zoom to town</button><button class="on" onclick="inspectRecord(active)">Species report</button><button onclick="speed(0);show('Timeline')">Timeline</button><br>Talk to a resident<br><button onclick="talk(0)">Grower</button><button onclick="talk(1)">Inventor</button><button onclick="talk(2)">Scout</button><p>${dialog}</p>`
 panel.innerHTML='<button style="float:right" onclick="closePanel()">✕</button><h2>'+(v=='Visit'&&n?n.name:v)+'</h2>'+body}
 function nearest(x,y){let d=Infinity,t;for(let m of tiles){let f=abs(x-m.x)+2*abs(y-m.t+10);if(f<d){d=f;t=m}}return d<32?t:null}
-function natural(){let n=by(active);n.end=0;climate(n);saveFrame();show(view)}
-function act(x,y){
+function natural(){let n=by(active);if(!n)return;n.end=0;climate(n);saveFrame();show(view)}
+function act(x,y){if(busy||!ready)return;
 let label=S.ns.find(m=>abs(m.t.x-x)*z<38&&abs(m.t.t-181-y)*z<14)
 if(label&&tool!=1){x=label.t.x;y=label.t.t}
 let t=nearest(x,y),near=S.ns.filter(n=>hypot(x-n.t.x,y-n.t.t)<(tool>=2&&tool<=6?230:126)).sort((a,b)=>hypot(x-a.t.x,y-a.t.t)-hypot(x-b.t.x,y-b.t.t)),n=near[0]
@@ -331,12 +334,14 @@ q.fillStyle=heat?'#ffdd72aa':snow?'#ffffffdd':k=='Ash'||k=='Quake'?'#71544b99':'
 q.fillRect(u,heat?-v-40:v,snow?4:2,heat||snow?4:12)}
 q.restore()}
 function frame(now){
+if(now-last<30){requestAnimationFrame(frame);return}
 let dt=min(.15,(now-last)/1000);last=now;acc+=dt*rate;if(rate)clock+=dt*Math.sqrt(rate)
 while(acc>=1){acc--;tick();if(view&&view!='Species report'&&view!='Timeline'&&view!='History')show(view)}
 let bg=g.createLinearGradient(0,0,0,H);bg.addColorStop(0,'#168bc1');bg.addColorStop(.55,'#15add1');bg.addColorStop(1,'#117db3');g.fillStyle=bg;g.fillRect(0,0,W,H)
 g.save();g.translate(X,Y);g.scale(z,z);q=g
 for(let j=0;j<1700;j++){g.fillStyle='rgba(176,251,255,'+(.22+.18*sin(now*.002+j))+')';g.fillRect((j*379%4201)-2100+sin(j+now*.0006)*10,(j*j*13%2609)-1300,9+j%25,3)}
-g.drawImage(scene,-2700,-1500)
+let sx=max(0,floor(2700-X/z)),sy=max(0,floor(1500-Y/z)),sw=min(5400-sx,Math.ceil(W/z)+2),sh=min(3000-sy,Math.ceil(H/z)+2)
+if(sw>0&&sh>0)g.drawImage(scene,sx,sy,sw,sh,sx-2700,sy-1500,sw,sh)
 S.ns.filter(n=>abs(X+n.t.x*z-W/2)<W/2+200*z&&abs(Y+n.t.t*z-H/2)<H/2+220*z).sort((a,b)=>a.t.t-b.t.t).forEach(town)
 if(mouse&&!drag){let x=(mouse[0]-X)/z,y=(mouse[1]-Y)/z,t=nearest(x,y)
 if(tool==1&&t){poly('#fff8',t.x-22,t.t-10,t.x,t.t-21,t.x+22,t.t-10,t.x,t.t+1)}
@@ -355,14 +360,141 @@ if(z>.54&&n.sky&&n.sky!='Clear'){g.textAlign='center';g.fillStyle='#162941';g.fi
 $('#stats').textContent=S.ns.reduce((a,n)=>a+n.p,0).toLocaleString()+' people · '+S.ns.length+' nation'+(S.ns.length==1?'':'s')
 $('#year').innerHTML='Year '+S.year+'<small>'+(rate?'Running':'Paused')+'</small>'
 requestAnimationFrame(frame)}
-function persist(){try{localStorage.pocketV1=JSON.stringify([S,hist.slice(-51).map(h=>({...h,dead:h.dead.length,log:h.log.slice(0,1)}))])}catch{try{localStorage.pocketV1=JSON.stringify([S,[]])}catch{flash('Storage full · Save failed')}}}
-try{[S,hist]=JSON.parse(localStorage.pocketV1);terrain(S.seed);for(let snap of [...hist,S]){
+function legacy(){try{[S,hist]=JSON.parse(localStorage.pocketV1);terrain(S.seed);for(let snap of [...hist,S]){
 if(typeof snap.dead=='number'){snap.dead=S.dead?.slice(0,snap.dead)||[];snap.log=S.log.filter(e=>e[0]<=snap.year)}
 snap.dead??=[]
 for(let n of snap.ns){
 n.peak??=n.p;n.goods??=[];n.contacts??=[];n.style??=n.id%4;n.milestones??=[[snap.year,age(n)]];n.changes??=[]
 if(!snap.revised){n.genes=[];n.parent=undefined}
 project(n.t);if(!snap.version)n.t=tiles.reduce((a,t)=>dist(t,n.t)<dist(a,n.t)?t:a)}snap.revised=true;snap.version=2}S.ns.forEach(climate);select(S.ns.length?0:1);speed(0)}catch{reset()}
-addEventListener('pagehide',persist);setInterval(persist,10000)
-requestAnimationFrame(frame)
+}
+let db,world,library=[],cursor=0,busy=false,quiet=false,ready=false
+const uid=()=>crypto.randomUUID?.()||Date.now()+'-'+Math.random()
+function database(){
+return new Promise((resolve,reject)=>{
+let r=indexedDB.open('PocketWorlds',1)
+r.onupgradeneeded=()=>{for(let k of ['meta','worlds','prefs'])r.result.createObjectStore(k)}
+r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)
+})}
+function read(store,key){
+return new Promise((resolve,reject)=>{
+let s=db.transaction(store).objectStore(store),r=key?s.get(key):s.getAll()
+r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error)
+})}
+function stats(s){return {year:s.year,pop:s.ns.reduce((a,n)=>a+n.p,0),living:s.ns.length,fallen:s.dead.length,langs:new Set(s.ns.map(n=>n.lang)).size,era:ages[Math.max(0,...s.ns.map(age))]}}
+function makeWorld(name,parent=null){
+world={id:uid(),name,parent,start:S.year,offline:0,stop:'never'}
+library.push(world)}
+function pack(){
+let events=[],seen=new Map()
+function ref(e){let key=JSON.stringify(e);if(!seen.has(key)){seen.set(key,events.length);events.push(e)}return seen.get(key)}
+return {state:S,events,frames:hist.slice(-101).map(h=>({...h,dead:h.dead.length,log:h.log.map(ref)}))}}
+function unpack(data){
+S=data.state;hist=data.frames.map(h=>({...h,dead:S.dead.slice(0,h.dead),log:h.log?h.log.map(i=>data.events[i]):S.log.filter(([y])=>y<=h.year)}))
+if(!hist.length)saveFrame()
+}
+function persist(){
+if(!ready||!db)return Promise.resolve(false)
+Object.assign(world,stats(S),{saved:Date.now()})
+return new Promise(resolve=>{
+let tx=db.transaction(['worlds','meta','prefs'],'readwrite')
+tx.objectStore('worlds').put(pack(),world.id)
+tx.objectStore('meta').put(world,world.id)
+tx.objectStore('prefs').put(world.id,'current')
+tx.oncomplete=()=>resolve(true)
+tx.onabort=()=>{flash('Could not save · Check device storage');resolve(false)}
+})}
+function restoreScene(){
+terrain(S.seed);fx=[];acc=0;speed(0);fit();select(S.ns.length?0:1);closePanel()}
+async function switchWorld(i){
+if(busy||!library[i])return
+busy=true;speed(0)
+try{if(!await persist())return
+let data=await read('worlds',library[i].id)
+world=library[i];unpack(data);restoreScene();await persist();flash(world.name)}
+finally{busy=false}}
+function branchMenu(){if(!ready||busy)return;speed(0);cursor=hist.length-1;show('Worlds')}
+function rewind(){if(!ready||busy)return;branchMenu();cursor=max(0,hist.findLastIndex(h=>h.year<=S.year-10));show('Worlds')}
+async function fork(overwrite=false){
+if(busy||!hist[cursor])return
+speed(0);busy=true
+try{
+if(overwrite&&!confirm('Replace this timeline from year '+hist[cursor].year+' onward?'))return
+let name=overwrite?world.name:prompt('Name the new timeline','Branch '+library.length)
+if(!name?.trim()||!await persist())return
+let parent=world.id
+S=structuredClone(hist[cursor]);hist=hist.slice(0,cursor+1)
+if(!overwrite)makeWorld(name.trim().slice(0,42),parent)
+restoreScene();if(await persist())flash(world.name+' · Year '+S.year)
+}finally{busy=false}}
+function esc(s){return String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')}
+function summary(m){return 'Year '+m.year+' · '+m.pop.toLocaleString()+' people<br>'+m.living+' living · '+m.fallen+' fallen · '+m.langs+' languages<br>'+m.era+' Age'}
+function observe(){
+let h=hist[cursor];if(!h)return
+let saved=S;S=h
+
+let entries=h.ns.map(n=>'<div class="life">'+esc(n.name)+' · '+n.p+' people<small>'+ages[age(n)]+' Age · '+biomes[n.t.b]+' · '+(by(n.war)?'At war with '+esc(by(n.war).name):'At peace')+'</small></div>').join('')
+S=saved;show('Observation')
+panel.insertAdjacentHTML('beforeend','<button onclick="show(\'Worlds\')">Back</button><button onclick="fork()">Branch here</button><h3>Year '+h.year+'</h3>'+entries+h.log.slice(0,15).map(e=>'<small>'+e[0]+' · '+esc(e[1])+'</small>').join(''))
+}
+function previewYear(){
+let h=hist[cursor]
+if(!h)return ''
+return summary(stats(h))+'<small>'+esc(h.log[0]?.[1]||'No events')+'</small>'}
+function worldsUI(){
+Object.assign(world,stats(S))
+return `<h3>${esc(world.name)}</h3>
+${summary(world)}
+<h3>Explore history</h3>
+<input aria-label="Historical snapshot" type="range" min="0" max="${hist.length-1}" value="${cursor}" style="width:100%" oninput="cursor=+this.value;document.getElementById('preview').innerHTML=previewYear()">
+<div id="preview">${previewYear()}</div>
+<button onclick="observe()">Observe</button><button class="on" onclick="fork()">Branch here</button><button onclick="fork(true)">Overwrite</button>
+<small>Drag to preview. Branching saves the current future separately. The latest 101 snapshots survive reloads.</small>
+<h3>While away</h3>
+<select aria-label="Offline years per hour" onchange="world.offline=+this.value;persist()">
+${[0,10,100,1000].map(v=>'<option value="'+v+'" '+(v==world.offline?'selected':'')+'>'+(v?v+' years / hour':'Stay paused')+'</option>').join('')}</select>
+<select aria-label="Stop offline progression" onchange="world.stop=this.value;persist()">
+${[['never','No event stop'],['war','Stop at war'],['loss','Before a nation falls']].map(([v,l])=>'<option value="'+v+'" '+(v==world.stop?'selected':'')+'>'+l+'</option>').join('')}</select>
+<small>Applies to the active world on return, even if paused. Up to 5,000 years per return.</small>
+<h3>Compare timelines</h3>
+${library.map((m,i)=>`<div class="life"><b>${esc(m.name)}</b> ${m.id==world.id?' · Active':'<button onclick="switchWorld('+i+')">Open</button>'}
+<small>${m.parent?'From '+esc(library.find(x=>x.id==m.parent)?.name||'another world')+' · Year '+m.start:'Original world'}</small>${summary(m)}</div>`).join('')}`
+}
+function ceasefire(){
+let n=by(active),other=n&&by(n.war)
+if(!other)return
+n.war=other.war=null;n.truce=other.truce=S.year+30
+note(n.name+' and '+other.name+' accepted 30 years of peace')
+saveFrame();show('Visit');persist()}
+async function catchUp(){
+if(!ready||busy||!world.offline||!S.ns.length)return
+let elapsed=max(0,Date.now()-world.saved)*world.offline/3600000+(world.credit||0);world.credit=elapsed%1;let total=min(5000,floor(elapsed))
+if(total<1){world.saved=Date.now();return}
+busy=quiet=true;speed(0);closePanel()
+let before=stats(S),count=S.count,reason=''
+try{
+for(let i=0;i<total&&S.ns.length;i++){
+let prev=hist.at(-1),event=S.log[0]
+tick()
+if(world.stop=='loss'&&S.dead.length>before.fallen){hist.pop();S=structuredClone(prev);reason='Paused before a collapse';break}
+if(world.stop=='war'&&S.log[0]!=event&&S.log.some(([y,s])=>y==S.year&&s.includes(' attacked '))){reason='War declared';break}
+if(i%40==0){$('#toast').textContent='Simulating '+i+' / '+total+' years';await new Promise(r=>setTimeout(r,0))}
+}
+let after=stats(S)
+show('While away');panel.insertAdjacentHTML('beforeend','<h3>'+ (S.year-before.year)+' years passed</h3><p>'+reason+'</p>'+summary(after)+'<p>'+(S.count-count)+' founded · '+(after.fallen-before.fallen)+' fell<br>Population change '+(after.pop-before.pop).toLocaleString()+'</p>'+S.log.filter(e=>e[0]>before.year).slice(0,12).map(([y,s])=>'<small>'+y+' · '+esc(s)+'</small>').join(''))
+await persist()
+}finally{busy=quiet=false;$('#toast').textContent=''}}
+async function boot(){
+try{
+db=await database();library=await read('meta')
+let id=await read('prefs','current');world=library.find(m=>m.id==id)
+if(world){unpack(await read('worlds',id));restoreScene()}
+else{legacy();if(!hist.length)saveFrame();makeWorld('First world')}
+ready=true;await catchUp();await persist()
+}catch(e){console.error(e);legacy();makeWorld('Session');ready=true;flash('Local database unavailable · Session only')}
+requestAnimationFrame(frame)}
+document.addEventListener('visibilitychange',()=>{if(document.hidden){if(!busy)persist()}else catchUp()})
+addEventListener('pagehide',()=>{if(!busy&&!document.hidden)persist()})
+setInterval(()=>{if(!document.hidden&&!busy)persist()},30000)
+boot()
 </script>
