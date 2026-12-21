@@ -5,6 +5,45 @@
 @media(max-width:480px){header{scale:.72}#controls{scale:.74}#time{top:68px}#zoom{scale:.8;transform-origin:bottom right}footer button{min-width:51px}aside{max-width:95vw}}
 @media(max-width:700px){aside{top:auto;bottom:104px;max-height:37vh}#zoom{bottom:115px;scale:.74;transform-origin:bottom right}#hint{max-width:86vw;white-space:normal}#toast{width:max-content;max-width:90%}}
 h3{color:#7ce4cf;margin:13px 0 4px}.life{padding:8px 0;border-top:1px solid #405774;font-size:12px}aside{width:345px}#controls button:nth-child(2):after{content:'Timeline';font-size:11px}#controls button:nth-child(2) svg{margin:auto}@media(max-width:500px){#controls button:nth-child(2):after{display:none}}
+html,body,button,.panel,aside{touch-action:manipulation}
+footer button{flex:0 0 auto;min-width:72px;padding-inline:10px;line-height:1.4}
+footer{max-width:calc(100vw - 16px);overflow-x:auto;scrollbar-width:thin}
+aside{overflow-wrap:anywhere;overscroll-behavior:contain;max-width:calc(100vw - 16px);padding:16px;z-index:4}
+aside button{max-width:calc(100% - 6px);white-space:normal;line-height:1.45}
+aside h2{padding-right:40px;line-height:1.3}
+aside small{line-height:1.5}
+#toast,#hint{white-space:normal;text-align:center;line-height:1.4;max-width:calc(100vw - 24px);overflow-wrap:anywhere;width:max-content}
+#hint{bottom:134px}
+#year{min-width:85px;padding-inline:6px}
+#time button{flex:none}
+@media(max-width:960px){
+footer button{min-width:65px;padding-inline:8px}
+#hint{bottom:118px}
+#zoom{bottom:165px}
+aside{top:143px;max-height:calc(100dvh - 260px)}
+}
+@media(max-width:700px){
+aside{top:auto;bottom:112px;max-height:min(49dvh,calc(100dvh - 252px))}
+#zoom{bottom:158px}
+#time{max-width:98vw;gap:1px;padding:5px}
+#time button{padding:10px 8px}
+}
+@media(max-width:360px){
+header{scale:.66}#controls{scale:.68}
+#time button{padding-inline:6px}
+}
+@media(max-height:520px){
+header{scale:.7}#controls{scale:.7}
+#time{top:63px;padding:3px}
+#time button{padding:6px}
+footer{bottom:5px;padding:3px}
+footer button{padding-block:3px}
+footer button canvas{width:24px;height:24px}
+#hint{bottom:77px;padding:5px 12px}
+#zoom{bottom:84px;scale:.75;transform-origin:bottom right}
+aside{top:6px;bottom:76px;right:6px;max-height:none}
+#toast{top:116px}
+}
 </style>
 <canvas id="map"></canvas><header class="panel"><span id="logo"></span><div>Pocket Civilization<small id="stats">0 people · 0 nations</small></div></header>
 <div id="time" class="panel"><div id="year"></div><button title="Rewind 10 years" onclick="rewind()">◀︎◀︎</button><button id="play" onclick="speed(rate?0:1)"></button><button onclick="speed(1)">1×</button><button onclick="speed(5)">5×</button><button onclick="speed(25)">25×</button></div>
@@ -33,22 +72,12 @@ function pixel(a,n=4){let c=document.createElement('canvas');c.width=c.height=n*
 $('#logo').append(pixel('...lll.../.llgggll./lggllgggl/ggggglggg/ollggggdd/ooooddddd/oyoodddsd/.ooodddd./...odd...',5))
 titles.forEach((t,i)=>{let b=document.createElement('button');b.append(pixel(arts[i]),t);b.onclick=()=>select(i);$('footer').append(b)})
 let W,H,z,X,Y,tool,rate=0,tiles=[],S,hist=[],scene=document.createElement('canvas'),q=scene.getContext('2d'),fx=[],view='',active,dialog='',timer
-let angle=0,land=[]
+let land=[]
 scene.width=5400;scene.height=3000
 function project(t){
 let u=t.i-t.j,v=t.i+t.j
-for(let k=0;k<angle;k++) [u,v]=[-v,u]
 t.x=u*20;t.y=v*10;t.t=t.y-t.h*10
 }
-function rotate(dir){
-let u=(W/2-X)/z,v=(H/2-Y)/z
-angle=(angle+dir+4)%4
-X=W/2+dir*v*2*z;Y=H/2-dir*u*z/2
-S.ns.forEach(n=>project(n.t));fx=[];paint()
-if(view=='Visit'&&by(active))visit(active)
-}
-icon('#zoom','Turn left (Q)','M3 4V10H9M3 10A9 9 0 1 1 6 19',()=>rotate(-1))
-icon('#zoom','Turn right (E)','M21 4V10H15M21 10A9 9 0 1 0 18 19',()=>rotate(1))
 function fit(){X=W/2;Y=H*.48;z=min(W/5400,H/3850)}
 onresize=()=>{W=C.width=innerWidth;H=C.height=innerHeight;fit()};onresize()
 function zoom(f,x=W/2,y=H/2){let k=max(.035,min(4,z*f))/z;X=x+(X-x)*k;Y=y+(Y-y)*k;z*=k}
@@ -195,13 +224,13 @@ ${all.map(n=>`<div class="life">${link(n)} ${n.born} – ${n.died??'now'} · ${b
 <small>${all.find(m=>m.id==n.parent)?.name|| (n.parent===undefined?'Unrecorded':'Founder')} → ${n.lang} · ${n.cause||ages[age(n)]}</small></div>`).join('')||'Plant a seed to begin.'}`
 }
 function show(v){if(v!=view)panel.scrollTop=0;view=v;panel.style.display='block';let n=by(active),body=''
-if(v=='Guide')body='<p>Plant life in any biome. Meadows feed more people. Harsh deserts speed invention. Local traits improve survival.</p><p>Drag to pan, pinch or scroll to zoom. Turn with Q / E or the curved arrows. Weather changes naturally. Repeat Rain or Sun to intensify it up to 5×. Excess rain floods fields. Use Inspect or the flag to visit nations. Rain helps crops. Disasters can trigger mutations or extinction.</p><p>Space pauses. Rewind steps back 10 years through up to 500 years. Resuming creates a new future.</p><button onclick="show(\'Confirm\')">New world</button>'
+if(v=='Guide')body='<p>Plant life in any biome. Meadows feed more people. Harsh deserts speed invention. Local traits improve survival.</p><p>Drag to pan, pinch or scroll to zoom. Weather changes naturally. Repeat Rain or Sun to intensify it up to 5×. Excess rain floods fields. Use Inspect or the flag to visit nations. Rain helps crops. Disasters can trigger mutations or extinction.</p><p>Space pauses. Rewind steps back 10 years through up to 500 years. Resuming creates a new future.</p><button onclick="show(\'Confirm\')">New world</button>'
 if(v=='Confirm')body='Erase this world and its history?<br><button onclick="reset()">Create new world</button><button onclick="closePanel()">Cancel</button>'
 if(v=='Timeline')body=timeline()
 if(v=='Species report')body=report(records().find(m=>m.id==active))
 if(v=='History')body='<button onclick="show(\'Timeline\')">Lifespans</button> Recent events'+S.log.map(([y,s])=>'<p>Year '+y+' · '+s+'</p>').join('')||'Plant a seed to begin.'
 if(v=='Nations')body=S.ns.map(m=>'<button onclick="visit('+m.id+')">'+m.name+' · '+m.p+' people</button>').join('')||'No living nations.'
-if(v=='Visit')body=!n?'This nation has fallen.':`<b>${biomes[n.t.b]} · ${ages[age(n)]} Age</b><br>${n.sky||'Clear'} · ${n.force?'×'+n.power+' for '+(n.end-S.year)+' years':'Natural'} ${n.force?'<button onclick="natural()">Restore</button>':''}<p>${n.p} people · ${round(n.food)}% food<br>Language · ${n.lang}<br>Lineage · ${n.genes.map(k=>traits[k]).join(', ')||'Human'}<br>${by(n.war)?'At war with '+by(n.war).name:by(n.ally)?'Trading with '+by(n.ally).name:'Independent'}</p><button class="on" onclick="inspectRecord(active)">Species report</button><button onclick="speed(0);show('Timeline')">Timeline</button><br>Talk to a resident<br><button onclick="talk(0)">Grower</button><button onclick="talk(1)">Inventor</button><button onclick="talk(2)">Scout</button><p>${dialog}</p>`
+if(v=='Visit')body=!n?'This nation has fallen.':`<b>${biomes[n.t.b]} · ${ages[age(n)]} Age</b><br>${n.sky||'Clear'} · ${n.force?'×'+n.power+' for '+(n.end-S.year)+' years':'Natural'} ${n.force?'<button onclick="natural()">Restore</button>':''}<p>${n.p} people · ${round(n.food)}% food<br>Language · ${n.lang}<br>Lineage · ${n.genes.map(k=>traits[k]).join(', ')||'Human'}<br>${by(n.war)?'At war with '+by(n.war).name:by(n.ally)?'Trading with '+by(n.ally).name:'Independent'}</p><button onclick="visit(active)">Zoom to town</button><button class="on" onclick="inspectRecord(active)">Species report</button><button onclick="speed(0);show('Timeline')">Timeline</button><br>Talk to a resident<br><button onclick="talk(0)">Grower</button><button onclick="talk(1)">Inventor</button><button onclick="talk(2)">Scout</button><p>${dialog}</p>`
 panel.innerHTML='<button style="float:right" onclick="closePanel()">✕</button><h2>'+(v=='Visit'&&n?n.name:v)+'</h2>'+body}
 function nearest(x,y){let d=Infinity,t;for(let m of tiles){let f=abs(x-m.x)+2*abs(y-m.t+10);if(f<d){d=f;t=m}}return d<32?t:null}
 function natural(){let n=by(active);n.end=0;climate(n);saveFrame();show(view)}
@@ -209,7 +238,7 @@ function act(x,y){
 let label=S.ns.find(m=>abs(m.t.x-x)*z<38&&abs(m.t.t-181-y)*z<14)
 if(label&&tool!=1){x=label.t.x;y=label.t.t}
 let t=nearest(x,y),near=S.ns.filter(n=>hypot(x-n.t.x,y-n.t.t)<(tool>=2&&tool<=6?230:126)).sort((a,b)=>hypot(x-a.t.x,y-a.t.t)-hypot(x-b.t.x,y-b.t.t)),n=near[0]
-if(tool==0){n=label||n;if(n)visit(n.id);else flash(t?biomes[t.b]:'Ocean');return}
+if(tool==0){n=label||n;if(n){active=n.id;dialog="";show("Visit")}else flash(t?biomes[t.b]:'Ocean');return}
 if(tool==1){if(!t)return flash('Choose a land tile');if(S.ns.some(m=>dist(t,m.t)<205))return flash('Choose open land farther away');found(t);select(0);speed(1)}
 else{
 if(!n)return flash('Aim closer to a nation')
@@ -238,7 +267,7 @@ points.delete(e.pointerId)
 if(e.type=='pointerup'&&drag&&hypot(e.clientX-drag[0],e.clientY-drag[1])<5)act((e.clientX-X)/z,(e.clientY-Y)/z)
 drag=null;if(points.size>=2)pinch=pair();if(e.pointerType=='touch')mouse=null}
 C.onwheel=e=>zoom(Math.exp(-e.deltaY*.001),e.clientX,e.clientY)
-onkeydown=e=>{if(e.code=='KeyQ')rotate(-1);if(e.code=='KeyE')rotate(1);if(e.code=='Space'){e.preventDefault();speed(rate?0:1)}if(e.key=='Escape')closePanel()}
+onkeydown=e=>{if(e.code=='Space'){e.preventDefault();speed(rate?0:1)}if(e.key=='Escape')closePanel()}
 let last=0,acc=0,clock=0
 function town(n){
 let {x,t:y}=n.t,a=age(n),c=flags[n.id%6],enemy=by(n.war)||by(n.ally)
