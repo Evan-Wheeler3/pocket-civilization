@@ -272,7 +272,7 @@ if(records().some(n=>n.name==name))name+=' '+id
 let n={id,name,t:townTile(t),p:parent?60:35,tech:parent?parent.tech*.88:0,food:75,genes:parent?[...parent.genes]:[],lang:(parent?parent.lang.slice(0,2):pick(['Lu','Ro','Ki','Va','Se']))+pick(['mai','to','nak','shu','rè','vaa'])+pick(['i','a','u']),mood:rng(),weather:0,end:0,born:S.year,ally:null,war:null}
 n.parent=parent?.id??null
 if(parent&&rng()<.76)n.lang=parent.lang
-n.city=townStart(n);n.peak=n.p;n.goods=[];n.contacts=[];n.changes=[];n.style=floor(rng()*4);n.milestones=[[S.year,age(n)]]
+census(n);n.city=townStart(n);n.peak=n.p;n.goods=[];n.contacts=[];n.changes=[];n.style=floor(rng()*4);n.milestones=[[S.year,age(n)]]
 if(!parent)adapt(n,'Founders')
 climate(n);S.ns.push(n);note(parent?name+' broke away from '+parent.name:name+' settled the '+biomes[t.b]);return n}
 const goods=['Grain','Furs','Glass','Silk','Hardwood'],styles=['Gabled halls','Stepped towers','Courtyard houses','Spired lodges']
@@ -342,21 +342,196 @@ else if(rng()<.025){let other=S.ns.filter(m=>m!=n&&dist(m.t,n.t)<900+a*500&&!by(
 if(n.p>185&&S.ns.length<40&&rng()<.017){
 for(let k=0;k<40;k++){let t=pick(tiles);if(!t.water&&!t.lava&&t.h>1&&dist(t,n.t)<640+a*200+has(3)*290&&S.ns.every(m=>dist(m.t,t)>255)){n.p-=60;found(t,n);break}}}
 }
-clean();saveFrame()}
-function clean(){S.ns=S.ns.filter(n=>{if(!n.p){n.died=S.year;n.cause=n.loss?n.loss:n.force?n.sky:by(n.war)?'War with '+by(n.war).name:n.food<33?'Famine':'Population collapse';(S.dead??=[]).push(structuredClone(n));note(n.name+' fell · '+n.cause)};return n.p>0});if(!S.ns.length)speed(0)}
-function saveFrame(){hist.push({...structuredClone({...S,edits:undefined,dead:null,log:null}),edits:S.edits?.slice(),dead:[...(S.dead||[])],log:S.log.slice()});if(hist.length>501)hist.shift()}
-function speed(v){if(v&&busy)return;if(v&&view=="Worlds")closePanel();rate=v;$('#play').textContent=v?'❚❚':'▶︎';$('#play').title=v?'Pause':'Play';[...$('#time').children].forEach((b,i)=>b.className=i>2&&v==[1,5,25][i-3]?'on':'')}
+clean()
+if(focusCitizen&&!quiet){
+let n=by(focusCitizen.nation)
+if(!n||n.roll.first>focusCitizen.id){flash('Resident left the census · Check Following for saved lives');focusCitizen=null}
+}
+saveFrame()}
+function clean(){S.ns=S.ns.filter(n=>{census(n);if(!n.p){n.died=S.year;n.cause=n.loss?n.loss:n.force?n.sky:by(n.war)?'War with '+by(n.war).name:n.food<33?'Famine':'Population collapse';(S.dead??=[]).push(structuredClone(n));note(n.name+' fell · '+n.cause)};return n.p>0});if(!S.ns.length)speed(0)}
+function saveFrame(){hist.push({...structuredClone({...S,ns:S.ns.map(snapshotNation),edits:undefined,dead:null,log:null}),edits:S.edits?.slice(),dead:[...(S.dead||[])],log:S.log.slice()});if(hist.length>501)hist.shift()}
+function speed(v){if(v&&busy)return;if(v&&['Worlds','Life story','Residents','Following'].includes(view))closePanel();rate=v;$('#play').textContent=v?'❚❚':'▶︎';$('#play').title=v?'Pause':'Play';[...$('#time').children].forEach((b,i)=>b.className=i>2&&v==[1,5,25][i-3]?'on':'')}
 let earthButton=document.createElement('button')
 earthButton.append(pixel('....w..../...www.../..wsssw../..ssdss../.ssddds../.ddldddg./ggllggggg/ooooooooo/ddddddddd'),'Land')
 earthButton.onclick=shapeMenu;$('footer').append(earthButton)
 function select(i){tool=i;[...$('footer').children].forEach((b,j)=>b.className=j==min(9,i)?'on':'');$('#hint').textContent=['Select a nation to visit its people','Plant a seed on land to start a civilization','Bring rain to a region','Bring intense heat to a region','Flood a region','Shake the earth','Strike a region from space','Give a nation advanced tools','Trigger a genetic mutation'][i]||powers[i-9]+' · Tap the map · Inspect to finish'}
 async function newWorld(){speed(0);if(await persist()){reset();makeWorld('World '+(library.length+1));persist()}}
-function reset(){S={year:0,r:floor(random()*1e6),ns:[],log:[],count:0};S.dead=[];S.revised=true;S.version=2;S.seed=S.r;terrain(S.r);hist=[];fx=[];saveFrame();fit();speed(0);select(1);closePanel()}
+function reset(){focusCitizen=null;S={year:0,r:floor(random()*1e6),ns:[],log:[],count:0};S.dead=[];S.revised=true;S.version=2;S.seed=S.r;terrain(S.r);hist=[];fx=[];saveFrame();fit();speed(0);select(1);closePanel()}
 function closePanel(){panel.style.display='none';view=''}
-function visit(id){let n=by(id);if(!n)return;z=min(2.25,W/370,H/520);X=W*.5-z*n.t.x;Y=H*.51-z*n.t.t;active=id;dialog='';closePanel();select(0);flash(n.name+' · Tap to inspect')}
-function talk(i){let n=by(active);if(!n)return
-let role=['grower','inventor','scout'][i],other=by(n.war) || by(n.ally)
-dialog='“'+n.lang+'! I’m '+n.name.slice(0,2)+['mi','ro','na'][i]+', a '+role+'. '+[n.city?.demand?'We gathered '+n.city.harvest+' units of '+crops[n.t.b].toLowerCase()+'. We need '+n.city.demand+' to feed the town.': 'The first crop is still growing.',age(n)>=5?'I maintain the sky lanes.':'We’re working toward the '+ages[age(n)+1]+' Age.',other?(by(n.war)?'We’re fighting ':'I carry goods to ')+other.name+'.':'I explore the '+biomes[n.t.b]+'.'][i]+'”';show('Visit')}
+function visit(id){focusCitizen=null;let n=by(id);if(!n)return;z=min(2.25,W/370,H/520);X=W*.5-z*n.t.x;Y=H*.51-z*n.t.t;active=id;dialog='';closePanel();select(0);flash(n.name+' · Tap to inspect')}
+// Residents have consecutive IDs within a settlement. Birth groups share
+// historical conditions. Deaths and departures retire the oldest IDs first.
+const jobs=['Farmer','Builder','Scout','Healer','Miner','Merchant','Scholar','Engineer','Pilot']
+const uniforms=['#81d95e','#ff9555','#5caee9','#eb697c','#949ad1','#edbe55','#ba76ec','#60d7dc','#e6ebfc']
+let focusCitizen=null,selectedPerson=0,pageIndex=0,crowd=[]
+function rollSeed(n,id){
+let h=Math.imul(S.seed+1,1664525)^Math.imul(n.id+1,374761393)^Math.imul(id+1,1597334677)
+h=Math.imul(h^(h>>>16),0x45d9f3b);return (h^(h>>>16))>>>0
+}
+function census(n,initial=false){
+let r=n.roll
+if(!r){
+r=n.roll={first:0,next:0,groups:[],exits:[],since:S.year}
+let total=n.p
+for(let i=0;i<10;i++){
+let upto=floor(total*(i+1)/10)
+if(upto>r.next)r.groups.push([r.next,S.year-52+i*4,0,0,age(n),n.t.b,0])
+r.next=upto}
+return}
+let old=r.first,cutoff=S.year-60-4*age(n)
+while(r.first<r.next){
+let j=groupIndex(r.groups,r.first)
+if(r.groups[j][1]>cutoff)break
+r.first=r.groups[j+1]?.[0]??r.next}
+let retired=r.first
+if(retired>old)r.exits.push([retired,S.year,0])
+r.first=max(r.first,r.next-n.p)
+if(r.first>retired)r.exits.push([r.first,S.year,n.force?1:by(n.war)?2:n.food<33?3:4])
+let need=n.p-(r.next-r.first)
+if(need>0){
+let from=r.next,to=r.next
+for(let j=r.groups.length-1;j>=0;j--){
+let [id,y]=r.groups[j]
+if(y>S.year-19){to=id;continue}
+if(y<S.year-45||id<r.first){if(y>=S.year-45)from=r.first;break}
+from=id}
+if(from>=to)from=to=0
+r.groups.push([r.next,S.year,from,to,age(n),n.t.b,n.genes.length?1+n.genes.at(-1):0])
+r.next+=need
+}}
+function groupIndex(groups,id){
+let l=0,h=groups.length
+while(l<h){let m=(l+h)>>1;if(groups[m][0]<=id)l=m+1;else h=m}
+return l-1}
+function citizenKey(n,id){
+let r=n.roll,row=r.groups[groupIndex(r.groups,id)],seed=rollSeed(n,id)
+let [,born,lo,hi,era,bio,gene]=row
+let p=hi>lo?lo+seed%(hi-lo):null
+let other=hi-lo>1?lo+(p-lo+1+(seed>>>12)%(hi-lo-1))%(hi-lo):null
+return {born,p,other,era,bio,gene,seed}}
+function fullName(n,id){
+let k=rollSeed(n,id),ancestor=id
+for(let i=0;i<2500;i++){
+let next=citizenKey(n,ancestor).p
+if(next===null)break
+ancestor=next}
+let family=rollSeed(n,ancestor)
+return ['Mi','O','El','Sa','A','Jo','Ne','Da','Ka','Li','Te','Vi','Ro','Yu','I','Zo'][k%16]+['na','rin','ya','mar','lia','van','si','ren','naï','li','ve','ri','ra','to','el','an'][(k>>>8)%16]+' '+['Ver','Or','Sul','Ari','Lun','Tir','Kel','Rin','Fae','Sor','Vas','Pell'][family%12]+['in','os','ani','a','ar','en','ai','un'][(family>>>9)%8]
+}
+function person(n,id){
+let r=n.roll,{born,p,other,era,bio,gene,seed}=citizenKey(n,id)
+let exit=id<r.first?r.exits[groupIndex(r.exits,id)+1]:null
+let end=exit?.[1]??n.died??S.year,years=end-born
+let career=seed%min(9,4+era)
+if(era>=5&&seed%11===0)career=8
+if(bio==2&&seed%4===0)career=4
+let title=years<16?'Student':jobs[career],skill=min(100,max(0,years-15)*2+(seed>>>8)%16)
+return {id,born,p,other,seed,era,bio,gene,years,exit,end,title,career,skill}}
+function currentNation(){return by(active)||S.dead.find(n=>n.id===active)}
+function people(id=active,page=0){
+active=id;let n=currentNation();if(!n)return
+speed(0);if(!n.roll){census(n);saveFrame()}
+pageIndex=page;show('Residents');panel.scrollTop=0}
+function locateResident(){
+let n=by(active)
+if(!n||selectedPerson<n.roll.first)return
+visit(active);focusCitizen={nation:active,id:selectedPerson}
+flash(fullName(n,selectedPerson)+' · Gold marker')
+}
+function findResident(){
+let n=by(active)
+if(!n)return
+let response=prompt('Resident number from 0 to '+(n.roll.next-1))
+if(response==null||!response.trim())return
+let id=Number(response)
+if(Number.isSafeInteger(id)&&id>=0&&id<n.roll.next)biography(active,id)
+else flash('No matching record')
+}
+function biography(nid,id){
+let n=by(nid)||S.dead.find(m=>m.id===nid)
+if(!n?.roll||id<0||id>=n.roll.next)return
+speed(0);active=nid;selectedPerson=id;dialog='';show('Life story');panel.scrollTop=0}
+function personLink(n,id){
+return '<button onclick="biography('+n.id+','+id+')">'+(S.favorites?.includes(n.id+':'+id)?'★ ':'')+fullName(n,id)+'</button>'}
+function toggleFavorite(){
+let key=active+':'+selectedPerson
+let fav=S.favorites??=[]
+if(fav.includes(key))fav.splice(fav.indexOf(key),1)
+else fav.push(key)
+saveFrame();persist();show('Life story')}
+function favorites(){
+let links=(S.favorites||[]).map(key=>{
+let [nid,id]=key.split(':').map(Number),n=by(nid)||S.dead.find(m=>m.id===nid)
+return !n?.roll||id>=n.roll.next?'':personLink(n,id)+'<small>'+n.name+' · '+(id<n.roll.first||n.died!=null?'Historical record':'Living')+'</small>'})
+return links.join('')||'<p>Open a resident’s life story and choose Follow to keep a record here.</p>'}
+function peopleList(n){
+let r=n.roll,total=r.next-r.first,offset=pageIndex*8,rows=''
+for(let id=r.first+offset;id<min(r.next,r.first+offset+8);id++){
+let t=person(n,id)
+rows+='<div class="life">'+personLink(n,id)+'<small>'+t.title+' · Age '+t.years+' · #'+id+'</small></div>'}
+return `<h3>${n.name} · ${total.toLocaleString()} residents</h3>
+<button onclick="show('Following')">★ Following</button>
+<button onclick="visit(active)">Town</button><button onclick="findResident()">Find by #</button>
+<small>Records from year ${r.since} · ${r.first} deaths or departures</small>
+${rows}
+${pageIndex?'<button onclick="people(active,pageIndex-1)">Previous</button>':''}
+${offset+8<total?'<button onclick="people(active,pageIndex+1)">Next</button><button onclick="people(active,Math.floor((currentNation().p-1)/8))">Youngest</button>':''}`}
+function lifeStory(n){
+let id=selectedPerson,t=person(n,id),r=n.roll,children=[]
+for(let row of r.groups){
+if(row[2]>id||row[3]<=id)continue
+let j=groupIndex(r.groups,row[0]),limit=r.groups[j+1]?.[0]??r.next
+for(let k=row[0];k<limit;k++){
+let child=citizenKey(n,k)
+if(child.p===id||child.other===id)children.push(personLink(n,k))
+}}
+let ended=t.exit||n.died!=null,reason=n.died!=null&&t.exit?.[1]===n.died?n.cause:t.exit?['Old age','Disaster','War','Hunger','Died or departed'][t.exit[2]]:n.cause
+let years=t.years,life=max(0,years-16)
+let personality=['Curious','Patient','Restless','Practical','Generous','Ambitious'][(t.seed>>>15)%6]
+let memories=S.log.filter(([y,s])=>y>=max(t.born,r.since)&&y<=t.end&&s.includes(n.name)&&!s.includes(' entered the ')).slice(0,6)
+let events=n.milestones.filter(([y])=>y>=max(t.born,r.since)&&y<=t.end)
+return `<h3>${fullName(n,id)}</h3>
+${n.name} · #${id} · ${t.title}<br>
+${ended?'Last recorded at age '+years:'Age '+years} · ${personality}
+<p>${t.born<0?abs(t.born)+' years before Year 0':'Born in '+t.born} · ${biomes[t.bio]}<br>
+${t.gene?'Population trait at birth · '+traits[t.gene-1]+'<br>':''}
+${years>=16?'Skill '+t.skill+'/100 · '+life+' years in trade':'Learning a trade'}</p>
+<button class="on" onclick="toggleFavorite()">${S.favorites?.includes(n.id+':'+id)?'★ Unfollow':'☆ Follow'}</button>
+${!ended?'<button onclick="talkPerson()">Talk</button><button onclick="locateResident()">Locate</button><button onclick="people(active)">Residents</button>':''}
+<button onclick="show('Following')">Following</button>
+<p>${dialog}</p>
+<h3>Family</h3>Parents<br>${t.p===null?'No records':personLink(n,t.p)+(t.other===null?'':personLink(n,t.other))}
+<br>Children<br>${children.join('')||'None recorded'}
+<h3>Life events</h3>
+${t.born<r.since?'Joined the census in '+r.since:'Born in '+t.born}
+${events.map(([y,a])=>'<small>'+y+' · '+n.name+' entered the '+ages[a]+' Age</small>').join('')}
+${memories.length?'<h3>Local history during this life</h3>'+memories.map(([y,s])=>'<small>'+y+' · '+esc(s)+'</small>').join(''):''}
+${ended?'<small>'+t.end+' · '+reason+'</small>':''}`}
+function talkPerson(){
+let n=by(active);if(!n)return
+let t=person(n,selectedPerson),e=n.city
+dialog='“'+n.lang+'! '+(t.years<16?'I want to be a '+jobs[t.career].toLowerCase()+' someday.':[
+'Our '+crops[n.t.b].toLowerCase()+' harvest came to '+(e?.harvest||0)+' units.',
+e&&lots[e.built]?'We’re preparing the '+lots[e.built][0]+'.':'I keep our roads in repair.',
+by(n.war)?'I’m watching the frontier with '+by(n.war).name+'.':'I patrol the '+biomes[n.t.b]+'.',
+n.food<30?'We need food before more people fall ill.':'The stores are holding up.',
+'We have '+floor(e?.stone||0)+' stone in reserve.',
+by(n.ally)?'I trade with '+by(n.ally).name+'.':'The caravans are resting today.',
+'I teach our children to write '+n.lang+'.',
+'Our workshop depends on stone and timber.',
+'I watch the sky above '+n.name+'.'][t.career])+'”';show('Life story')}
+
+function snapshotNation(n){
+if(!n.roll)return n
+let r=n.roll
+return {...n,roll:{...r,groups:r.groups.length,exits:r.exits.length}}}
+function restoreSnapshot(h){
+let copy=structuredClone(h),registry=new Map(records().map(n=>[n.id,n.roll]))
+for(let n of copy.ns){
+let r=n.roll;if(!r||Array.isArray(r.groups))continue
+let full=registry.get(n.id)
+r.groups=full.groups.slice(0,r.groups);r.exits=full.exits.slice(0,r.exits)}
+return copy}
 function inspectRecord(id){active=id;speed(0);show('Species report');panel.scrollTop=0}
 function link(n){return '<button onclick="inspectRecord('+n.id+')">'+n.name+'</button>'}
 function site(id){let n=records().find(m=>m.id==id);project(n.t);z=1.25;X=W*.4-z*n.t.x;Y=H*.48-z*n.t.t;closePanel();flash(n.name+' · '+biomes[n.t.b]+' · Year '+n.born)}
@@ -374,13 +549,16 @@ ${n.changes.slice(-10).reverse().map(([y,t,r])=>'<small>'+y+' · '+t+' · '+r+'<
 }
 function timeline(){
 let all=records().sort((a,b)=>a.born-b.born),old=all.find(n=>n.died==null),langs=a=>new Set(a.map(n=>n.lang)).size
-return `<button class="on" onclick="branchMenu()">Worlds</button><button onclick="show('Timeline')">Lifespans</button><button onclick="show('History')">Events</button>
+return `<button class="on" onclick="branchMenu()">Worlds</button><button onclick="speed(0);show('Following')">★ Following</button><button onclick="show('Timeline')">Lifespans</button><button onclick="show('History')">Events</button>
 <p>Year ${S.year} · ${S.ns.length} living · ${all.length-S.ns.length} fallen<br>Languages · ${langs(S.ns)} living / ${langs(all)} recorded<br>Oldest living · ${old?link(old)+' '+(S.year-old.born)+' yr':'None'}</p>
 ${all.map(n=>`<div class="life">${link(n)} ${n.born} – ${n.died??'now'} · ${biomes[n.t.b]}
 <div style="background:#08192b"><div style="height:6px;background:${n.died==null?'#65e3bf':'#ed9078'};margin-left:${100*n.born/(S.year+1)}%;width:${100*((n.died??S.year)-n.born+1)/(S.year+1)}%"></div></div>
 <small>${all.find(m=>m.id==n.parent)?.name|| (n.parent===undefined?'Unrecorded':'Founder')} → ${n.lang} · ${n.cause||ages[age(n)]}</small></div>`).join('')||'Plant a seed to begin.'}`
 }
 function show(v){if(busy&&quiet&&v!="Comparison"&&v!="While away")return;if(v=='Worlds')speed(0);if(v!=view)panel.scrollTop=0;view=v;panel.style.display='block';let n=by(active),body=''
+if(v=='Residents')body=n?peopleList(n):'This settlement fell.'
+if(v=='Life story')body=lifeStory(currentNation())
+if(v=='Following')body=favorites()
 if(v=='Worlds')body=worldsUI()
 if(v=='Guide')body='<p>Plant life in any biome. Meadows feed more people. Harsh deserts speed invention. Local traits improve survival.</p><p>Drag to pan, pinch or scroll to zoom. Weather changes naturally. Repeat Rain or Sun to intensify it up to 5×. Excess rain floods fields. Use Land to raise islands, cut channels and add springs. Nearby fresh water supports more people. Use Inspect or the flag to visit nations. Rain helps crops. Disasters can trigger mutations or extinction.</p><p>Space pauses. Rewind steps back 10 years through up to 500 years. Resuming creates a new future.</p><button onclick="show(\'Confirm\')">New world</button>'
 if(v=='Confirm')body='Save this world and start another?<br><button onclick="newWorld()">Create new world</button><button onclick="closePanel()">Cancel</button>'
@@ -389,7 +567,7 @@ if(v=='Species report')body=report(records().find(m=>m.id==active))
 if(v=='History')body='<button onclick="show(\'Timeline\')">Lifespans</button> Recent events'+S.log.map(([y,s])=>'<p>Year '+y+' · '+s+'</p>').join('')||'Plant a seed to begin.'
 if(v=='Nations')body=S.ns.map(m=>'<button onclick="visit('+m.id+')">'+m.name+' · '+m.p+' people</button>').join('')||'No living nations.'
 if(v=='Production')body=n?'<button onclick="show(\'Visit\')">Back to town</button>'+townReport(n):'This town has fallen.'
-if(v=='Visit')body=!n?'This nation has fallen.':`<b>${biomes[n.t.b]} · ${ages[age(n)]} Age</b><br>${n.sky||'Clear'} · ${n.force?'×'+n.power+' for '+(n.end-S.year)+' years':'Natural'} ${n.force?'<button onclick="natural()">Restore</button>':''}<p>${n.p} people · ${round(n.food)}% food<br>Language · ${n.lang}<br>Lineage · ${n.genes.map(k=>traits[k]).join(', ')||'Human'}<br>${by(n.war)?'At war with '+by(n.war).name:by(n.ally)?'Trading with '+by(n.ally).name:'Independent'}</p>${by(n.war)?'<button onclick="ceasefire()">Make peace</button>':''}<button onclick="visit(active)">Zoom to town</button><button onclick="show('Production')">Production</button><button class="on" onclick="inspectRecord(active)">Species report</button><button onclick="speed(0);show('Timeline')">Timeline</button><br>Talk to a resident<br><button onclick="talk(0)">Grower</button><button onclick="talk(1)">Inventor</button><button onclick="talk(2)">Scout</button><p>${dialog}</p>`
+if(v=='Visit')body=!n?'This nation has fallen.':`<b>${biomes[n.t.b]} · ${ages[age(n)]} Age</b><br>${n.sky||'Clear'} · ${n.force?'×'+n.power+' for '+(n.end-S.year)+' years':'Natural'} ${n.force?'<button onclick="natural()">Restore</button>':''}<p>${n.p} people · ${round(n.food)}% food<br>Language · ${n.lang}<br>Lineage · ${n.genes.map(k=>traits[k]).join(', ')||'Human'}<br>${by(n.war)?'At war with '+by(n.war).name:by(n.ally)?'Trading with '+by(n.ally).name:'Independent'}</p>${by(n.war)?'<button onclick="ceasefire()">Make peace</button>':''}<button onclick="visit(active)">Zoom to town</button><button class="on" onclick="people()">Residents</button><button onclick="show('Production')">Production</button><button class="on" onclick="inspectRecord(active)">Species report</button><button onclick="speed(0);show('Timeline')">Timeline</button><small>Open Residents to talk to a citizen or follow a family.</small>`
 panel.innerHTML='<button style="float:right" onclick="closePanel()">✕</button><h2>'+(v=='Visit'&&n?n.name:v)+'</h2>'+body;if(v==='Landscape')landOptions()}
 function nearest(x,y){let d=Infinity,t;for(let m of tiles){let f=abs(x-m.x)+2*abs(y-m.t+10);if(f<d){d=f;t=m}}return d<32?t:null}
 function natural(){let n=by(active);if(!n)return;n.end=0;climate(n);saveFrame();show(view)}
@@ -399,7 +577,8 @@ if(tool>=9)return landscape(mapPoint(x,y),tool-9,tool===11?1:brush)
 let label=S.ns.find(m=>abs(m.t.x-x)*z<38&&abs(m.t.t-227-y)*z<14)
 if(label&&tool!=1){x=label.t.x;y=label.t.t}
 let t=nearest(x,y),near=S.ns.filter(n=>hypot(x-n.t.x,y-n.t.t)<(tool>=2&&tool<=6?230:126)).sort((a,b)=>hypot(x-a.t.x,y-a.t.t)-hypot(x-b.t.x,y-b.t.t)),n=near[0]
-if(tool==0){n=label||n||S.ns.find(m=>abs(m.t.x-x)<160&&abs(y-m.t.t+36)<146);if(n){active=n.id;dialog="";show("Visit")}else flash(t?(t.water||biomes[t.b])+(t.fresh?' · Fresh water':''):'Ocean');return}
+if(tool==0){let hit=crowd.findLast(p=>abs(p.x-x)<16&&y<=p.y+3&&y>=p.y-44);if(hit&&by(hit.nid)?.roll&&hit.id>=by(hit.nid).roll.first)return biography(hit.nid,hit.id)
+n=label||n||S.ns.find(m=>abs(m.t.x-x)<160&&abs(y-m.t.t+36)<146);if(n){active=n.id;dialog="";show("Visit")}else flash(t?(t.water||biomes[t.b])+(t.fresh?' · Fresh water':''):'Ocean');return}
 if(tool==1){if(!t||t.water||t.lava)return flash('Choose dry land');if(S.ns.some(m=>dist(t,m.t)<205))return flash('Choose open land farther away');found(t);select(0);speed(1)}
 else{
 if((tool===5||tool===6)&&t)landscape(t,tool===6?12:13,tool===6?5:3,true)
@@ -601,13 +780,41 @@ if(!j){box(l,peak-24,2,29,'#604433');box(l+9,peak-22,10,10,c)}
 if(a>3)box(l-10,peak-14,4,21,'#93ffff')}
 for(let d of [-1,1])farm(n,e,x+d*78,y+99,d)
 if(n.sky=='Flood')poly('#20aaff88',x-169,y+25,x,y-48,x+169,y+25,x,y+105)
-let count=min(5,Math.ceil(n.p/18))
+let count=min(n.p,5,Math.ceil(n.p/18))
+let focus=focusCitizen?.nation===n.id&&focusCitizen.id>=n.roll?.first&&focusCitizen.id<n.roll.next?focusCitizen.id:null
+let ids=Array.from({length:count},(_,j)=>n.roll?n.roll.first+floor(n.p*(j+.5)/count):0)
+if(focus!==null){let k=ids.indexOf(focus),center=floor(count/2);if(k>=0)ids[k]=ids[center];ids[center]=focus}
 for(let j=0;j<count;j++){
-let l=x+(j-2)*42+sin(clock*.7+j*3)*15,b=y+68-abs(l-x)*.46+cos(clock+j*3)*5
+let l=x+(j-(count-1)/2)*42+sin(clock*.7+j*3)*15,b=y+68-abs(l-x)*.46+cos(clock+j*3)*5
 if(z<.52){box(l,b-18,9,17,c);box(l,b-30,11,13,n.genes.includes(13)?'#884928':'#ffbc82');continue}
-q.save();q.translate(l,b);q.scale(.74,.74);citizen(n,0,0,j,c);q.restore()}
+let id=ids[j]
+let resident=n.roll&&Array.isArray(n.roll.groups)?person(n,id):null
+let scale=resident?.years<16?.55:.74
+q.save();q.translate(l,b);q.scale(scale,scale)
+citizen(n,0,0,resident?(resident.seed%24):j,resident?uniforms[resident.career]:c)
+if(resident){
+crowd.push({x:l,y:b,nid:n.id,id})
+if(resident.years>=60)box(0,-48,19,6,'#ece4db')
+if(resident.years>=16)jobProp(resident)
+if(focus===id||S.favorites?.includes(n.id+':'+id)){box(0,-79,8,8,'#ffdd35');box(0,-83,4,4,'#ffff92')}}
+q.restore()}
 weatherArt(n,x,y)
 if(a>=5){let l=x+cos(clock)*114,b=y-108+sin(clock)*34;box(l,b,22,9,'#72ffff');box(l,b-10,13,11,c)}
+}
+function jobProp(t){
+let k=t.career,bob=sin(clock*5)
+if(k===0){
+box(0,-50,25,5,'#ffbc47');box(0,-58,14,9,'#ffe06e')
+for(let i=0;i<3;i++)box(15+i*4,-30+3*i,3,17,'#ffcb44')
+}else if(k===1||k===4){
+let y=-34+8*bob
+box(17,y,3,21,'#92502a');box(17,y-3,k===4?12:8,6,'#adc6d4')
+}else if(k===2){box(-18,-44,3,42,'#825837');box(-18,-50,6,8,'#ffffff')}
+else if(k===3){box(15,-22,10,12,'#f9fff3');box(15,-19,3,8,'#ff4849');box(15,-16,6,3,'#ff4849')}
+else if(k===5){box(14,-20+bob,12,12,'#a96a3b');box(14,-18+bob,6,6,'#ffcd35')}
+else if(k===6){box(6,-22,13,12,'#285bb0');box(6,-24,12,3,'#fff4c8')}
+else if(k===7){box(0,-51,20,7,'#ffac23');box(0,-58,15,8,'#ffcf43')}
+else{box(0,-39,18,8,'#3de9ff');box(0,-53,20,7,'#f2ffff')}
 }
 function citizen(n,x,y,j,c){
 let has=k=>n.genes.includes(k),snow=n.sky=='Snow'||n.t.b==1,hot=n.sky=='Heat'||n.t.b==2,wet=['Rain','Flood','Storm'].includes(n.sky)
@@ -649,7 +856,7 @@ let dt=min(.15,(now-last)/1000);last=now;acc+=dt*rate;if(rate)clock+=dt*Math.sqr
 while(acc>=1){acc--;tick();if(view&&view!='Species report'&&view!='Timeline'&&view!='History'&&view!='Landscape')show(view)}
 if(playback)drawReplay(dt,now);else render(now)
 requestAnimationFrame(frame)}
-function render(now){syncTerrain(true);
+function render(now){crowd=[];syncTerrain(true);
 let bg=g.createLinearGradient(0,0,0,H);bg.addColorStop(0,'#168bc1');bg.addColorStop(.55,'#15add1');bg.addColorStop(1,'#117db3');g.fillStyle=bg;g.fillRect(0,0,W,H)
 g.save();g.translate(X,Y);g.scale(z,z);q=g
 for(let j=0;j<1700;j++){g.fillStyle='rgba(176,251,255,'+(.22+.18*sin(now*.002+j))+')';g.fillRect((j*379%4201)-2100+sin(j+now*.0006)*10,(j*j*13%2609)-1300,9+j%25,3)}
@@ -718,7 +925,7 @@ tx.objectStore('prefs').put(world.id,'current')
 tx.oncomplete=()=>resolve(true)
 tx.onabort=()=>{flash('Could not save · Check device storage');resolve(false)}
 })}
-function restoreScene(){
+function restoreScene(){focusCitizen=null;
 terrain(S.seed);fx=[];acc=0;speed(0);fit();select(S.ns.length?0:1);closePanel()}
 async function switchWorld(i){
 if(busy||!library[i]||library[i].checkpoint)return
@@ -737,7 +944,7 @@ if(overwrite&&!confirm('Replace this timeline from year '+hist[cursor].year+' on
 let name=overwrite?world.name:prompt('Name the new timeline','Branch '+library.length)
 if(!name?.trim()||!await persist())return
 let parent=world.id
-S=structuredClone(hist[cursor]);hist=hist.slice(0,cursor+1)
+S=restoreSnapshot(hist[cursor]);hist=hist.slice(0,cursor+1)
 if(!overwrite)makeWorld(name.trim().slice(0,42),parent)
 restoreScene();if(await persist())flash(world.name+' · Year '+S.year)
 }finally{busy=false}}
@@ -876,7 +1083,26 @@ check(payload.format==='pocket-1'&&typeof payload.name=='string')
 let {state,frames,events}=payload.data
 let event=e=>list(e,2)&&int(e[0])&&label(e[1])
 check(list(frames,101)&&list(events,10000)&&events.every(event)&&list(state.log,3000)&&state.log.every(event)&&list(state.dead,50000))
-function nation(n){
+let registers=new Map()
+function nation(n,historical=false){
+if(n.roll){
+let r=n.roll;check(int(r.first)&&int(r.next)&&int(r.since)&&r.next-r.first===n.p)
+if(historical){
+let ref=registers.get(n.id)
+check(ref&&int(r.groups,ref.groups.length)&&int(r.exits,ref.exits.length)&&(!r.next||r.groups>0))
+}else{
+check(list(r.groups,1000000)&&list(r.exits,1000000))
+let previous=-1
+for(let g of r.groups){
+check(list(g,7)&&g.length===7&&g.every(Number.isSafeInteger)&&g[0]>previous&&g[0]<r.next&&int(g[2],g[3])&&int(g[3],g[0])&&int(g[4],7)&&int(g[5],4)&&int(g[6],16))
+previous=g[0]}
+check(!r.next||r.groups[0]?.[0]===0)
+previous=0
+for(let e of r.exits){check(list(e,3)&&int(e[0],r.first)&&e[0]>previous&&int(e[1])&&int(e[2],4));previous=e[0]}
+check(previous===r.first)
+registers.set(n.id,r)
+}}
+
 if(n.city){
 let e=n.city
 check(int(e.built,9)&&e.built>=2&&Number.isFinite(e.work)&&e.work>=0&&e.work<=1&&int(e.phase,3))
@@ -893,11 +1119,12 @@ check(list(n.contacts,50000)&&n.contacts.every(k=>int(k)))
 check(list(n.changes,50000)&&n.changes.every(e=>list(e,3)&&int(e[0])&&label(e[1])&&label(e[2])))
 check(list(n.milestones,32)&&n.milestones.every(e=>list(e,2)&&int(e[0])&&int(e[1],7)))
 }
-state.dead.forEach(nation)
+state.dead.forEach(n=>nation(n));state.ns.forEach(n=>nation(n))
 let lastYear=0
 for(let h of [...frames,state]){
 check(int(h.year)&&h.year>=lastYear&&int(h.r)&&int(h.count)&&int(h.seed)&&h.seed===state.seed&&list(h.ns,40))
-lastYear=h.year;h.ns.forEach(nation)
+lastYear=h.year;if(h!==state)h.ns.forEach(n=>nation(n,true))
+if(h.favorites)check(list(h.favorites,50000)&&h.favorites.every(k=>typeof k==='string'&&/^\d+:\d+$/.test(k)))
 if(h.edits)check(list(h.edits,10000)&&h.edits.every(e=>list(e,5)&&Number.isInteger(e[0])&&abs(e[0])<=130&&Number.isInteger(e[1])&&abs(e[1])<=130&&int(e[2],16)&&int(e[3],7)&&int(e[4])))
 if(h!==state)check(int(h.dead,state.dead.length)&&list(h.log,3000)&&h.log.every(i=>int(i,events.length-1)))
 }
@@ -928,7 +1155,7 @@ await storeCopy('Copy · '+String(payload.name).slice(0,42),validateSave(payload
 function checkpoint(){
 let h=hist[cursor],name=prompt('Bookmark year '+h.year,world.name+' · '+h.year)
 if(!name?.trim())return
-storeCopy(name.trim().slice(0,42),{state:h,events:[],frames:[]},{parent:world.id,star:true,checkpoint:true})
+storeCopy(name.trim().slice(0,42),{state:restoreSnapshot(h),events:[],frames:[]},{parent:world.id,star:true,checkpoint:true})
 }
 async function resumePoint(i){
 let m=library[i];if(!m||busy)return
@@ -979,7 +1206,7 @@ try{
 for(let i=0;i<total&&S.ns.length;i++){
 let prev=hist.at(-1),event=S.log[0]
 tick()
-if(world.stop=='loss'&&S.dead.length>before.fallen){hist.pop();S=structuredClone(prev);reason='Paused before a collapse';break}
+if(world.stop=='loss'&&S.dead.length>before.fallen){hist.pop();S=restoreSnapshot(prev);reason='Paused before a collapse';break}
 if(world.stop=='war'&&S.log[0]!=event&&S.log.some(([y,s])=>y==S.year&&s.includes(' attacked '))){reason='War declared';break}
 if(i%40==0){$('#toast').textContent='Simulating '+i+' / '+total+' years';await new Promise(r=>setTimeout(r,0))}
 }
